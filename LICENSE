@@ -1,22 +1,34 @@
-MIT License
+Proprietary License - All Rights Reserved
 
-Copyright (c) 2026 Tran Hiep (Franky755)
+Copyright (c) 2026 Franky Dev. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This repository, including all source code, documentation, designs, assets and
+other materials in it (the "Materials"), is confidential and proprietary.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. No license is granted. Except as expressly permitted in writing by the
+   copyright holder, no person may copy, modify, merge, publish, distribute,
+   sublicense, sell, or otherwise use the Materials, in whole or in part.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Collaborators. People given access to this repository may use the
+   Materials only to work on this project for the copyright holder, and only
+   for as long as that access lasts.
 
+3. Confidentiality. The Materials must not be disclosed to any third party
+   without the copyright holder's prior written consent.
+
+4. Third-party components. Frameworks, platforms, libraries, themes, plugins,
+   fonts and other materials made by third parties (for example WordPress,
+   Yii, Laravel, React or npm/Composer packages) are not covered by this
+   license. They remain under their own licenses.
+
+5. No warranty. The Materials are provided "as is", without warranty of any
+   kind, express or implied. In no event shall the copyright holder be liable
+   for any claim, damages or other liability arising from the use of the
+   Materials.
+
+---
+
+Phần mềm độc quyền. Bản quyền thuộc Franky Dev. Không được sao chép, sửa đổi,
+phân phối hay tiết lộ cho bên thứ ba khi chưa có sự đồng ý bằng văn bản của chủ
+sở hữu bản quyền. Thành phần của bên thứ ba giữ giấy phép gốc của chúng. Bản
+tiếng Anh ở trên là bản áp dụng.
