@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "What happens when you click the status bar item.",
   "cfg.clickAction.menu": "Open a quick menu (refresh, usage page, copy summary, settings, log)",
   "cfg.clickAction.refresh": "Refresh immediately",
-  "cfg.statusBarFormat.desc": "Custom status bar text template. Leave empty for the default layout. Placeholders: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`. Example: `{icon} {max}%`.",
+  "cfg.statusBarFormat.desc": "Custom status bar text template. Leave empty for the default layout. Placeholders: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`. Example: `{icon} {max}%`.",
   "cfg.showCostEstimate.desc": "Show today's local token usage per model with an estimated API-equivalent cost in the tooltip.",
   "cfg.hideWhenSignedOut.desc": "Hide the status bar item when Claude Code is not signed in.",
   "cmd.manageAutoResume": "Claude Quota: Auto-resume Limited Sessions…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "Only sessions picked via \"Auto-resume Limited Sessions…\"",
   "cfg.autoResume.all": "Every open session in this workspace",
   "cfg.autoResumeMessage.desc": "Default message sent to a session when it is resumed. You can set a different message per session in \"Auto-resume Limited Sessions…\".",
-  "cfg.autoResumeDelay.desc": "Seconds to wait after the reported reset time before resuming."
+  "cfg.autoResumeDelay.desc": "Seconds to wait after the reported reset time before resuming.",
+  "cmd.openDashboard": "Claude Quota: Open Cost Dashboard",
+  "cmd.setupStatusline": "Claude Quota: Connect or Disconnect Claude Code Status Line Feed",
+  "cfg.notifyOnReset.desc": "Show a notification when a quota that had triggered an alert resets.",
+  "cfg.forecastAlert.desc": "Alert when a quota is forecast to run out within this many minutes. 0 turns it off.",
+  "cfg.autoResumeWeeklyCap.desc": "Do not auto-resume once weekly usage reaches this percentage.",
+  "cfg.autoResumeMaxAge.desc": "Skip sessions whose limit reset more than this many minutes ago, so abandoned sessions stay asleep.",
+  "cfg.autoResumeMaxPerDay.desc": "Maximum automatic resumes per session within 24 hours."
 }

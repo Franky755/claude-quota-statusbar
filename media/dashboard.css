@@ -1,0 +1,49 @@
+:root {
+  --surface: var(--vscode-editor-background, #ffffff);
+  --ink: var(--vscode-foreground, #1f1f1f);
+  --muted: var(--vscode-descriptionForeground, #616161);
+  --line: var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  --hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+  --series: #257de0;
+}
+body.vscode-dark, body.vscode-high-contrast { --series: #338ced; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 0 24px 40px; background: var(--surface); color: var(--ink); font: 13px/1.5 var(--vscode-font-family, system-ui, sans-serif); }
+main { max-width: 1120px; margin: 0 auto; }
+h1 { font-size: 20px; font-weight: 600; margin: 24px 0 12px; }
+h2 { font-size: 14px; font-weight: 600; margin: 32px 0 8px; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.filters .gap { flex: 1; }
+select, button { font: inherit; color: var(--vscode-button-secondaryForeground, var(--ink)); background: var(--vscode-button-secondaryBackground, transparent); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; max-width: 280px; }
+select { color: var(--vscode-dropdown-foreground, var(--ink)); background: var(--vscode-dropdown-background, var(--surface)); }
+button { cursor: pointer; }
+button[aria-pressed="true"] { color: var(--vscode-button-foreground, #fff); background: var(--vscode-button-background, #257de0); }
+:focus-visible { outline: 1px solid var(--vscode-focusBorder, #257de0); outline-offset: 1px; }
+.tiles { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 24px 0 0; }
+.tiles dt { color: var(--muted); }
+.tiles dd { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; }
+.note { color: var(--muted); margin: 8px 0 0; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; }
+th:first-child, td:first-child { text-align: left; }
+td:first-child { max-width: 360px; overflow: hidden; text-overflow: ellipsis; }
+tbody tr:hover { background: var(--hover); }
+tfoot td { font-weight: 600; border-bottom: 0; }
+tr.sub td { color: var(--muted); border-bottom-color: transparent; }
+tr.sub td:first-child { padding-left: 32px; }
+.link, .toggle { border: 0; background: none; color: inherit; padding: 0; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.link { color: var(--vscode-textLink-foreground, #257de0); }
+.toggle::before { content: '▸'; display: inline-block; width: 16px; color: var(--muted); }
+.toggle[aria-expanded="true"]::before { content: '▾'; }
+.tag { color: var(--muted); font-size: 11px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: 180px; }
+.chart .bar { fill: var(--series); }
+.chart .hit { fill: transparent; }
+.chart .hit:hover { fill: var(--hover); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart text { fill: var(--muted); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--vscode-editorHoverWidget-background, var(--surface)); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; white-space: nowrap; transform: translateX(-50%); top: 0; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 0 32px; }

@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "Qué ocurre al hacer clic en el elemento de la barra de estado.",
   "cfg.clickAction.menu": "Abrir un menú rápido (actualizar, página de uso, copiar resumen, configuración, registro)",
   "cfg.clickAction.refresh": "Actualizar inmediatamente",
-  "cfg.statusBarFormat.desc": "Plantilla de texto personalizada para la barra de estado. Déjala vacía para el diseño predeterminado. Marcadores: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`. Ejemplo: `{icon} {max}%`.",
+  "cfg.statusBarFormat.desc": "Plantilla de texto personalizada para la barra de estado. Déjala vacía para el diseño predeterminado. Marcadores: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`. Ejemplo: `{icon} {max}%`.",
   "cfg.showCostEstimate.desc": "Mostrar en la información emergente el uso local de tokens de hoy por modelo con un coste estimado equivalente en la API.",
   "cfg.hideWhenSignedOut.desc": "Ocultar el elemento de la barra de estado cuando Claude Code no tiene la sesión iniciada.",
   "cmd.manageAutoResume": "Cuota de Claude: Reanudar automáticamente sesiones limitadas…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "Solo las sesiones elegidas en \"Reanudar automáticamente sesiones limitadas…\"",
   "cfg.autoResume.all": "Todas las sesiones abiertas de este espacio de trabajo",
   "cfg.autoResumeMessage.desc": "Mensaje predeterminado que se envía al reanudar una sesión. Puedes definir uno distinto por sesión en \"Reanudar automáticamente sesiones limitadas…\".",
-  "cfg.autoResumeDelay.desc": "Segundos de espera tras la hora de restablecimiento antes de reanudar."
+  "cfg.autoResumeDelay.desc": "Segundos de espera tras la hora de restablecimiento antes de reanudar.",
+  "cmd.openDashboard": "Cuota de Claude: Abrir panel de costes",
+  "cmd.setupStatusline": "Cuota de Claude: Conectar o desconectar la línea de estado de Claude Code",
+  "cfg.notifyOnReset.desc": "Avisar cuando se restablezca una cuota que había generado una alerta.",
+  "cfg.forecastAlert.desc": "Avisar cuando se prevea que una cuota se agotará en estos minutos. 0 lo desactiva.",
+  "cfg.autoResumeWeeklyCap.desc": "No reanudar automáticamente cuando el uso semanal alcance este porcentaje.",
+  "cfg.autoResumeMaxAge.desc": "Omitir sesiones cuyo límite se restableció hace más de estos minutos, para no despertar sesiones abandonadas.",
+  "cfg.autoResumeMaxPerDay.desc": "Máximo de reanudaciones automáticas por sesión en 24 horas."
 }

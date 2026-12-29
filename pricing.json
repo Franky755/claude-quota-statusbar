@@ -1,0 +1,31 @@
+{
+  "_comment": "USD per million tokens. Matched by model id substring, first hit wins, so keep the most specific ids first. Cache writes are derived: 1.25x input (5m) and 2x input (1h). 'long' applies to a request whose whole prompt exceeds 'over' tokens. Source: https://platform.claude.com/docs/en/about-claude/pricing",
+  "updated": "2026-12-30",
+  "models": [
+    { "match": "fable-5-2", "input": 8, "output": 40, "cacheRead": 0.2 },
+    { "match": "mythos-5-2", "input": 8, "output": 40, "cacheRead": 0.2 },
+    { "match": "fable-5-1", "input": 10, "output": 50, "cacheRead": 0.25 },
+    { "match": "mythos-5-1", "input": 10, "output": 50, "cacheRead": 0.25 },
+    { "match": "fable", "input": 10, "output": 50, "cacheRead": 1 },
+    { "match": "mythos", "input": 10, "output": 50, "cacheRead": 1 },
+    { "match": "opus-5-6", "input": 4, "output": 20, "cacheRead": 0.2 },
+    { "match": "opus-5-5", "input": 4, "output": 20, "cacheRead": 0.2 },
+    { "match": "opus-5", "input": 5, "output": 25, "cacheRead": 0.5 },
+    { "match": "opus-4-1", "input": 15, "output": 75, "cacheRead": 1.5 },
+    { "match": "opus-4-0", "input": 15, "output": 75, "cacheRead": 1.5 },
+    { "match": "opus-4-2", "input": 15, "output": 75, "cacheRead": 1.5 },
+    { "match": "3-opus", "input": 15, "output": 75, "cacheRead": 1.5 },
+    { "match": "opus", "input": 5, "output": 25, "cacheRead": 0.5 },
+    { "match": "sonnet-5-6", "input": 2, "output": 10, "cacheRead": 0.1 },
+    { "match": "sonnet-5-5", "input": 2, "output": 10, "cacheRead": 0.1 },
+    { "match": "sonnet-5", "input": 2, "output": 10, "cacheRead": 0.2 },
+    { "match": "sonnet", "input": 3, "output": 15, "cacheRead": 0.3 },
+    {
+      "match": "haiku-5-5", "input": 0.1, "output": 0.5, "cacheRead": 0.01,
+      "long": { "over": 100000, "input": 0.5, "output": 2.5, "cacheRead": 0.05 }
+    },
+    { "match": "haiku-4-5", "input": 1, "output": 5, "cacheRead": 0.1 },
+    { "match": "3-5-haiku", "input": 0.8, "output": 4, "cacheRead": 0.08 },
+    { "match": "haiku", "input": 1, "output": 5, "cacheRead": 0.1 }
+  ]
+}

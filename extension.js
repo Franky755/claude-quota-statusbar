@@ -3,8 +3,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
-const { execFileSync } = require('child_process');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
 const autoResume = require('./autoResume');
+const dashboard = require('./dashboard');
+const ledger = require('./ledger');
+const statusline = require('./statusline');
+const usage = require('./usage');
+const { readJsonFile, writeJsonAtomic, acquireLock } = require('./util');
+
+const { zeroBucket, freshTokens, estimateCostUsd, findModelPricing } = usage;
 
 const USAGE_API_URL = 'https://api.anthropic.com/api/oauth/usage';
 const USAGE_PAGE_URL = 'https://claude.ai/settings/usage';
@@ -18,7 +26,16 @@ const MANUAL_MIN_GAP_MS = 10 * 1000;
 const FETCH_LOCK_MS = 10 * 1000;
 const REQUEST_TIMEOUT_MS = 8 * 1000;
 const MAX_STALE_QUOTA_MS = 30 * 60 * 1000;
-const WINDOW_5H_MS = 5 * 60 * 60 * 1000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+// With a live status line feed the API is only needed for model-scoped quotas
+const STATUSLINE_LIVE_MS = 10 * 60 * 1000;
+const STATUSLINE_API_TTL_MS = 5 * 60 * 1000;
+const KEYCHAIN_RETRY_MS = 60 * 1000;
+const DAILY_PEAK_MAX = 90;
+const RESET_NOTICE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+const LEDGER_FIRST_SYNC_MS = 60 * 1000;
+const LEDGER_SYNC_MS = 24 * 60 * 60 * 1000;
+const TERMINAL_RETRY_MS = 60 * 1000;
 
 // Usage history kept in the shared cache to project burn rate
 const HISTORY_SAMPLE_GAP_MS = 5 * 60 * 1000;
@@ -36,28 +53,6 @@ const SIGNED_OUT_NOTICES = new Set(['noCredFile', 'noOauthToken']);
 const SUPPORTED_LANGS = ['en', 'vi', 'zh-cn', 'ja', 'ko', 'es', 'pt-br', 'fr', 'de', 'ru'];
 const DEFAULT_LANG = 'en';
 const I18N_DIR = path.join(__dirname, 'i18n');
-
-// USD per million tokens: [model id substring, input, output, cache read].
-// Ordered most specific first. Cache writes are billed at 1.25x (5m) / 2x (1h) input.
-const MODEL_PRICING = [
-  ['fable-5-1', 10, 50, 0.25],
-  ['fable', 10, 50, 1],
-  ['mythos', 10, 50, 1],
-  ['opus-5-5', 4, 20, 0.2],
-  ['opus-5', 5, 25, 0.5],
-  ['opus-4-1', 15, 75, 1.5],
-  ['opus-4-0', 15, 75, 1.5],
-  ['opus-4-2', 15, 75, 1.5],
-  ['3-opus', 15, 75, 1.5],
-  ['opus', 5, 25, 0.5],
-  ['sonnet-5-5', 2, 10, 0.2],
-  ['sonnet-5', 2, 10, 0.2],
-  ['sonnet', 3, 15, 0.3],
-  ['haiku-5-5', 0.1, 0.5, 0.01],
-  ['haiku-4-5', 1, 5, 0.1],
-  ['3-5-haiku', 0.8, 4, 0.08],
-  ['haiku', 1, 5, 0.1]
-];
 
 let logChannel = null;
 
@@ -158,12 +153,18 @@ function getExtensionSettings() {
     hideWhenSignedOut: Boolean(get('hideWhenSignedOut', false)),
     autoResume: ['off', 'selected', 'all'].includes(get('autoResume', 'selected')) ? get('autoResume', 'selected') : 'selected',
     autoResumeMessage: String(get('autoResumeMessage', 'continue') || '').trim() || 'continue',
-    autoResumeDelayMs: Math.max(0, Math.min(1800, Number(get('autoResumeDelaySeconds', 60)) || 0)) * 1000
+    autoResumeDelayMs: Math.max(0, Math.min(1800, Number(get('autoResumeDelaySeconds', 60)) || 0)) * 1000,
+    autoResumeMaxAgeMs: Math.max(10, Math.min(1440, Number(get('autoResumeMaxAgeMinutes', 120)) || 120)) * 60 * 1000,
+    autoResumeWeeklyCap: Math.max(10, Math.min(100, Number(get('autoResumeWeeklyCap', 95)) || 95)),
+    autoResumeMaxPerDay: Math.max(1, Math.min(10, Number(get('autoResumeMaxPerDay', 3)) || 3)),
+    notifyOnReset: Boolean(get('notifyOnReset', true)),
+    forecastAlertMs: Math.max(0, Math.min(180, Number(get('forecastAlertMinutes', 30)) || 0)) * 60 * 1000
   };
 }
 
-// Per-file read offset cache: each 15s tick only reads bytes appended since the last scan
-const jsonlFileCache = new Map();
+const getProjectsRoot = () => path.join(getClaudeDir(), 'projects');
+const collectLocalTokens = (nowMs = Date.now(), projectsRoot = getProjectsRoot()) =>
+  usage.collectLocalTokens(nowMs, projectsRoot);
 
 function fmtTokens(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
@@ -174,187 +175,6 @@ function fmtTokens(n) {
 function fmtUsd(n) {
   if (n > 0 && n < 0.01) return '<$0.01';
   return '$' + n.toFixed(2);
-}
-
-async function listJsonl(dir, sinceMs, out) {
-  let entries;
-  try {
-    entries = await fs.promises.readdir(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) {
-      await listJsonl(p, sinceMs, out);
-    } else if (e.name.endsWith('.jsonl')) {
-      try {
-        const st = await fs.promises.stat(p);
-        if (st.mtimeMs >= sinceMs) out.push({ path: p, mtimeMs: st.mtimeMs, size: st.size });
-      } catch {
-        // Ignore transient file deletions
-      }
-    }
-  }
-  return out;
-}
-
-function parseUsageLine(line) {
-  if (!line.includes('"usage"')) return null;
-  let o;
-  try {
-    o = JSON.parse(line);
-  } catch {
-    return null;
-  }
-  const u = o.message && o.message.usage;
-  if (!u || !o.timestamp) return null;
-  const ts = Date.parse(o.timestamp);
-  if (!Number.isFinite(ts)) return null;
-  const model = typeof o.message.model === 'string' ? o.message.model : '';
-  return {
-    key: (o.message.id || '') + ':' + (o.requestId || ''),
-    ts,
-    model: model && !model.startsWith('<') ? model : '',
-    input: u.input_tokens || 0,
-    output: u.output_tokens || 0,
-    cacheWrite: u.cache_creation_input_tokens || 0,
-    cacheWrite1h: (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0,
-    cacheRead: u.cache_read_input_tokens || 0
-  };
-}
-
-async function readRange(filePath, start, length) {
-  const fh = await fs.promises.open(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(length);
-    let read = 0;
-    while (read < length) {
-      const { bytesRead } = await fh.read(buf, read, length - read, start + read);
-      if (!bytesRead) break;
-      read += bytesRead;
-    }
-    return buf.subarray(0, read);
-  } finally {
-    await fh.close();
-  }
-}
-
-async function readJsonlRecords(fileInfo) {
-  const cached = jsonlFileCache.get(fileInfo.path);
-  if (cached && cached.mtimeMs === fileInfo.mtimeMs && cached.size === fileInfo.size) {
-    return cached.records;
-  }
-  // Logs are append-only; a shrunk file means it was rewritten, so parse from scratch
-  const canAppend = cached && fileInfo.size >= cached.offset;
-  const records = canAppend ? cached.records : [];
-  let offset = canAppend ? cached.offset : 0;
-
-  const length = fileInfo.size - offset;
-  if (length > 0) {
-    let buf;
-    try {
-      buf = await readRange(fileInfo.path, offset, length);
-    } catch {
-      return cached ? cached.records : [];
-    }
-    // Only consume complete lines so a half-written record (or split UTF-8 char) is re-read next tick
-    const lastNl = buf.lastIndexOf(0x0a);
-    if (lastNl >= 0) {
-      for (const line of buf.subarray(0, lastNl + 1).toString('utf8').split('\n')) {
-        const r = parseUsageLine(line);
-        if (r) records.push(r);
-      }
-      offset += lastNl + 1;
-    }
-  }
-
-  jsonlFileCache.set(fileInfo.path, {
-    mtimeMs: fileInfo.mtimeMs,
-    size: fileInfo.size,
-    offset,
-    records
-  });
-  return records;
-}
-
-const zeroBucket = () => ({ input: 0, output: 0, cacheWrite: 0, cacheWrite1h: 0, cacheRead: 0 });
-
-function addToBucket(b, r) {
-  b.input += r.input;
-  b.output += r.output;
-  b.cacheWrite += r.cacheWrite;
-  b.cacheWrite1h += r.cacheWrite1h;
-  b.cacheRead += r.cacheRead;
-}
-
-async function collectLocalTokens(nowMs = Date.now(), projectsRoot = path.join(getClaudeDir(), 'projects')) {
-  const startOfDay = new Date(nowMs);
-  startOfDay.setHours(0, 0, 0, 0);
-  const startOfDayMs = startOfDay.getTime();
-  const winStartMs = nowMs - WINDOW_5H_MS;
-  const since = Math.min(startOfDayMs, winStartMs);
-
-  const seen = new Set();
-  const today = zeroBucket();
-  const win = zeroBucket();
-  const byModel = new Map();
-
-  const files = await listJsonl(projectsRoot, since, []);
-  const activePaths = new Set();
-
-  for (const fileInfo of files) {
-    activePaths.add(fileInfo.path);
-    for (const r of await readJsonlRecords(fileInfo)) {
-      if (r.key !== ':') {
-        if (seen.has(r.key)) continue;
-        seen.add(r.key);
-      }
-      if (r.ts >= startOfDayMs) {
-        addToBucket(today, r);
-        if (r.model) {
-          if (!byModel.has(r.model)) byModel.set(r.model, zeroBucket());
-          addToBucket(byModel.get(r.model), r);
-        }
-      }
-      if (r.ts >= winStartMs) addToBucket(win, r);
-    }
-  }
-
-  if (jsonlFileCache.size > activePaths.size + 50) {
-    for (const k of jsonlFileCache.keys()) {
-      if (!activePaths.has(k)) jsonlFileCache.delete(k);
-    }
-  }
-
-  return {
-    today,
-    win,
-    byModel: [...byModel.entries()].map(([model, b]) => ({ model, ...b }))
-  };
-}
-
-const freshTokens = (b) => b.input + b.output + b.cacheWrite;
-
-function findModelPricing(model) {
-  const id = String(model || '').toLowerCase();
-  if (!id) return null;
-  const hit = MODEL_PRICING.find(([match]) => id.includes(match));
-  return hit ? { input: hit[1], output: hit[2], cacheRead: hit[3] } : null;
-}
-
-function estimateCostUsd(bucket, model) {
-  const p = findModelPricing(model);
-  if (!p) return null;
-  const write1h = Math.min(bucket.cacheWrite1h || 0, bucket.cacheWrite || 0);
-  const write5m = (bucket.cacheWrite || 0) - write1h;
-  return (
-    (bucket.input || 0) * p.input +
-    (bucket.output || 0) * p.output +
-    write5m * p.input * 1.25 +
-    write1h * p.input * 2 +
-    (bucket.cacheRead || 0) * p.cacheRead
-  ) / 1e6;
 }
 
 function clampPercent(val) {
@@ -547,6 +367,21 @@ function pickSeverityLevel(quota, warnPct = 80, errPct = 95) {
   return 'normal';
 }
 
+// Percentage points ahead (+) or behind (-) of spending the weekly quota evenly over 7 days
+function computeWeeklyPace(weekly, nowMs = Date.now()) {
+  if (!weekly || !weekly.resetsAt) return null;
+  const left = Date.parse(weekly.resetsAt) - nowMs;
+  if (!Number.isFinite(left) || left <= 0 || left > WEEK_MS) return null;
+  return Math.round(weekly.percent - (1 - left / WEEK_MS) * 100);
+}
+
+function formatPace(pace, lang) {
+  if (pace === null) return null;
+  const t = getTranslator(lang);
+  if (Math.abs(pace) < 2) return t('paceEven');
+  return t(pace > 0 ? 'paceAhead' : 'paceBehind', Math.abs(pace));
+}
+
 function applyFormatTemplate(template, values) {
   return String(template)
     .replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? String(values[k]) : m))
@@ -575,6 +410,7 @@ function formatStatusBarText(quota, localTokens, nowMs = Date.now(), opts = {}) 
       sessionReset,
       weekly: quota.weekly ? quota.weekly.percent : '–',
       weeklyReset,
+      weeklyPace: ((p) => (p === null ? '' : `${p > 0 ? '+' : ''}${p}%`))(computeWeeklyPace(quota.weekly, nowMs)),
       scoped: (quota.scoped || []).map((s) => `${s.name} ${s.percent}%`).join(' · '),
       max: maxPercent(quota)
     });
@@ -616,35 +452,56 @@ function appendHistory(history, quota, nowMs) {
     w: quota.weekly ? quota.weekly.percent : null,
     wr: quota.weekly ? quota.weekly.resetsAt : null
   };
+  if (quota.scoped && quota.scoped.length) {
+    sample.m = Object.fromEntries(quota.scoped.map((b) => [b.name, [b.percent, b.resetsAt]]));
+  }
+  const scopedKey = (h) => JSON.stringify(Object.entries(h.m || {}).map(([name, v]) => [name, v[0]]));
   const last = list[list.length - 1];
-  if (last && nowMs - last.t < HISTORY_SAMPLE_GAP_MS && last.s === sample.s && last.w === sample.w) {
+  if (last && nowMs - last.t < HISTORY_SAMPLE_GAP_MS && last.s === sample.s && last.w === sample.w && scopedKey(last) === scopedKey(sample)) {
     return list;
   }
   list.push(sample);
   return list.slice(-HISTORY_MAX);
 }
 
+// Highest percentages seen per day, for the dashboard
+function updateDailyPeaks(daily, quota, nowMs) {
+  const list = Array.isArray(daily) ? daily.filter((d) => d && typeof d.d === 'string') : [];
+  if (!quota) return list;
+  const d = ledger.dayKey(nowMs);
+  const prev = list.find((x) => x.d === d) || { d, s: null, w: null };
+  const peak = (a, b) => (b && typeof b.percent === 'number' ? Math.max(a === null ? 0 : a, b.percent) : a);
+  const next = { d, s: peak(prev.s, quota.session), w: peak(prev.w, quota.weekly) };
+  return [...list.filter((x) => x.d !== d), next].sort((a, b) => (a.d < b.d ? -1 : 1)).slice(-DAILY_PEAK_MAX);
+}
+
 // Linear projection from the oldest sample in the same reset window
 function computeForecast(history, kind, bucket, nowMs = Date.now()) {
+  // kind is 'session', 'weekly' or 'scoped:<model>'
   if (!bucket || !bucket.resetsAt || !Array.isArray(history)) return null;
   if (bucket.percent >= 100) return null;
   const resetMs = Date.parse(bucket.resetsAt);
   if (!Number.isFinite(resetMs) || resetMs <= nowMs) return null;
 
-  const pk = kind === 'session' ? 's' : 'w';
-  const rk = kind === 'session' ? 'sr' : 'wr';
-  const lookback = FORECAST_LOOKBACK_MS[kind] || FORECAST_LOOKBACK_MS.session;
+  const scopedName = kind.startsWith('scoped:') ? kind.slice(7) : null;
+  const read = (h) => {
+    if (scopedName !== null) return (h.m && h.m[scopedName]) || [];
+    return kind === 'session' ? [h.s, h.sr] : [h.w, h.wr];
+  };
+  const base = kind === 'session' ? 'session' : 'weekly';
   const points = history.filter((h) => {
-    if (!h || typeof h[pk] !== 'number' || h.t > nowMs || h.t < nowMs - lookback) return false;
-    const r = Date.parse(h[rk]);
+    if (!h || h.t > nowMs || h.t < nowMs - FORECAST_LOOKBACK_MS[base]) return false;
+    const [pct, resetsAt] = read(h);
+    if (typeof pct !== 'number') return false;
+    const r = Date.parse(resetsAt);
     return Number.isFinite(r) && Math.abs(r - resetMs) <= RESET_MATCH_TOLERANCE_MS;
   });
   if (!points.length) return null;
 
   const oldest = points.reduce((a, b) => (b.t < a.t ? b : a));
   const span = nowMs - oldest.t;
-  const delta = bucket.percent - oldest[pk];
-  if (span < (FORECAST_MIN_SPAN_MS[kind] || FORECAST_MIN_SPAN_MS.session) || delta <= 0) return null;
+  const delta = bucket.percent - read(oldest)[0];
+  if (span < FORECAST_MIN_SPAN_MS[base] || delta <= 0) return null;
 
   const rate = delta / span;
   const hitMs = nowMs + (100 - bucket.percent) / rate;
@@ -674,14 +531,16 @@ function buildTooltipMarkdown(quotaState, localTokens, nowMs = Date.now(), lang 
     const { rel, clock } = formatResetParts(bucket.resetsAt, nowMs, lang);
     const reset = clock ? `${t('resetsIn', rel)} *(${clock})*` : rel;
     lines.push(`- **${label}**: \`${renderBar(bucket.percent)}\` **${bucket.percent}%** — ${reset}`);
-    const forecast = kind ? formatForecast(computeForecast(history, kind, bucket, nowMs), nowMs, lang) : null;
+    const forecast = formatForecast(computeForecast(history, kind, bucket, nowMs), nowMs, lang);
     if (forecast) lines.push(`  - *${forecast}*`);
+    const pace = kind === 'weekly' ? formatPace(computeWeeklyPace(bucket, nowMs), lang) : null;
+    if (pace) lines.push(`  - *${pace}*`);
   };
 
   if (quota && (quota.session || quota.weekly)) {
     if (quota.session) row(t('rowSession'), quota.session, 'session');
     if (quota.weekly) row(t('rowWeekly'), quota.weekly, 'weekly');
-    for (const s of quota.scoped || []) row(t('rowScoped', s.name), s, null);
+    for (const s of quota.scoped || []) row(t('rowScoped', s.name), s, `scoped:${s.name}`);
     if (notice) {
       lines.push('', `*(${notice})*`);
     }
@@ -709,7 +568,7 @@ function buildTooltipMarkdown(quotaState, localTokens, nowMs = Date.now(), lang 
     let priced = false;
     const sorted = [...models].sort((a, b) => freshTokens(b) - freshTokens(a));
     for (const m of sorted) {
-      const cost = estimateCostUsd(m, m.model);
+      const cost = m.costUsd !== undefined ? m.costUsd : estimateCostUsd(m, m.model);
       if (cost !== null) {
         total += cost;
         priced = true;
@@ -719,6 +578,15 @@ function buildTooltipMarkdown(quotaState, localTokens, nowMs = Date.now(), lang 
     }
     if (priced && sorted.length > 1) {
       lines.push(`- **${t('costTotal')}**: ≈ **${fmtUsd(total)}**`);
+    }
+  }
+
+  const projects = Array.isArray(localTokens.byProject) ? localTokens.byProject : [];
+  if (opts.showCost !== false && projects.length > 1) {
+    lines.push('', `**${t('projectHeader')}**`);
+    for (const p of [...projects].sort((a, b) => (b.costUsd || 0) - (a.costUsd || 0)).slice(0, 3)) {
+      const cost = p.costUsd === null ? '' : ` · ≈ ${fmtUsd(p.costUsd)}`;
+      lines.push(`- \`${truncate(p.name, 40).replace(/`/g, "'")}\`: **${fmtTokens(freshTokens(p))}**${cost}`);
     }
   }
 
@@ -772,69 +640,73 @@ function shouldHideItem(quotaState, settings) {
   return SIGNED_OUT_NOTICES.has(quotaState && quotaState.noticeKey);
 }
 
-// Decides which buckets crossed a threshold that has not been announced yet in this reset window
-function planNotifications(quota, notified, warnPct, errPct, nowMs = Date.now()) {
-  const next = {};
-  for (const [key, entry] of Object.entries(notified || {})) {
-    if (!entry || !LEVEL_RANK[entry.level]) continue;
-    const resetMs = Date.parse(key.slice(key.lastIndexOf('|') + 1));
-    if (Number.isFinite(resetMs) && resetMs <= nowMs) continue;
-    if (!Number.isFinite(entry.at) || nowMs - entry.at > NOTIFIED_KEEP_MS) continue;
-    next[key] = entry;
-  }
-
+// Decides which buckets crossed a threshold, are about to run out, or have just reset, and have not
+// been announced yet in this reset window.
+function planNotifications(quota, notified, warnPct, errPct, nowMs = Date.now(), opts = {}) {
   const candidates = [];
   if (quota && quota.session) candidates.push({ id: 'session', bucket: quota.session });
   if (quota && quota.weekly) candidates.push({ id: 'weekly', bucket: quota.weekly });
   for (const s of (quota && quota.scoped) || []) {
     candidates.push({ id: `scoped:${s.name}`, name: s.name, bucket: s });
   }
+  const isStale = (b) => Date.parse(b.resetsAt) <= nowMs;
+
+  const next = {};
+  const resets = [];
+  for (const [key, entry] of Object.entries(notified || {})) {
+    if (!entry || !LEVEL_RANK[entry.level]) continue;
+    if (!Number.isFinite(entry.at) || nowMs - entry.at > NOTIFIED_KEEP_MS) continue;
+    const resetMs = Date.parse(key.slice(key.lastIndexOf('|') + 1));
+    if (Number.isFinite(resetMs) && resetMs <= nowMs) {
+      const id = key.slice(0, key.lastIndexOf('|'));
+      const c = candidates.find((x) => x.id === id);
+      // Wait for numbers from the new window before announcing the reset
+      if (c && isStale(c.bucket)) {
+        next[key] = entry;
+      } else if (!id.startsWith('forecast:') && nowMs - resetMs <= RESET_NOTICE_MAX_AGE_MS && (!c || c.bucket.percent < warnPct)) {
+        resets.push({ id, name: c ? c.name : id.replace(/^scoped:/, '') });
+      }
+      continue;
+    }
+    next[key] = entry;
+  }
+  const pruned = Object.keys(next).length !== Object.keys(notified || {}).length;
+
+  // The API reports the same reset with slightly different fractions of a second on each call
+  const findKey = (id, resetsAt) => {
+    const resetMs = Date.parse(resetsAt);
+    const same = Object.keys(next).find((k) => {
+      const cut = k.lastIndexOf('|');
+      return k.slice(0, cut) === id && Math.abs(Date.parse(k.slice(cut + 1)) - resetMs) <= RESET_MATCH_TOLERANCE_MS;
+    });
+    return same || `${id}|${resetsAt || 'none'}`;
+  };
 
   const due = [];
   for (const c of candidates) {
+    if (isStale(c.bucket)) continue;
     const pct = c.bucket.percent;
     const level = pct >= errPct ? 'error' : pct >= warnPct ? 'warning' : null;
-    if (!level) continue;
-    const key = `${c.id}|${c.bucket.resetsAt || 'none'}`;
-    const prev = next[key];
-    if (prev && LEVEL_RANK[prev.level] >= LEVEL_RANK[level]) continue;
-    next[key] = { level, at: nowMs };
-    due.push({ id: c.id, name: c.name, level, percent: pct, resetsAt: c.bucket.resetsAt });
+    const info = { id: c.id, name: c.name, percent: pct, resetsAt: c.bucket.resetsAt };
+    if (level) {
+      const key = findKey(c.id, c.bucket.resetsAt);
+      if (!next[key] || LEVEL_RANK[next[key].level] < LEVEL_RANK[level]) {
+        next[key] = { level, at: nowMs };
+        due.push({ ...info, level });
+      }
+    }
+    if (level !== 'error' && opts.forecastAlertMs) {
+      const forecast = computeForecast(opts.history, c.id, c.bucket, nowMs);
+      const key = findKey(`forecast:${c.id}`, c.bucket.resetsAt);
+      if (forecast && forecast.type === 'hit' && forecast.atMs - nowMs <= opts.forecastAlertMs && !next[key]) {
+        next[key] = { level: 'warning', at: nowMs };
+        due.push({ ...info, level: 'warning', hitAtMs: forecast.atMs });
+      }
+    }
   }
 
   due.sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level] || b.percent - a.percent);
-  return { due, notified: next };
-}
-
-function readJsonFile(filePath) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (!raw || typeof raw !== 'object') return null;
-    return raw;
-  } catch {
-    return null;
-  }
-}
-
-function writeJsonAtomic(filePath, data) {
-  const json = JSON.stringify(data);
-  const tmpPath = `${filePath}.tmp.${process.pid}`;
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(tmpPath, json, { encoding: 'utf8', mode: 0o600 });
-    fs.renameSync(tmpPath, filePath);
-  } catch {
-    try {
-      fs.writeFileSync(filePath, json, { encoding: 'utf8', mode: 0o600 });
-    } catch {
-      // Ignore write error on read-only fs
-    }
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {
-      // Ignore cleanup error
-    }
-  }
+  return { due, resets, notified: next, changed: pruned || due.length > 0 };
 }
 
 function readSharedCache(cachePath) {
@@ -845,11 +717,12 @@ function writeSharedCache(payload, cachePath) {
   writeJsonAtomic(cachePath, {
     fetchedAt: payload.fetchedAt || 0,
     backoffUntil: payload.backoffUntil || 0,
-    fetchingUntil: payload.fetchingUntil || 0,
     noticeKey: payload.noticeKey || null,
     noticeArg: payload.noticeArg || null,
     quota: payload.quota || null,
-    history: Array.isArray(payload.history) ? payload.history : []
+    history: Array.isArray(payload.history) ? payload.history : [],
+    daily: Array.isArray(payload.daily) ? payload.daily : [],
+    observedAt: payload.observedAt || 0
   });
 }
 
@@ -871,41 +744,51 @@ function parseCredentialJsonString(rawJson, nowMs) {
   return { token, noticeKey: null };
 }
 
-function readOauthAccessToken(options = {}) {
+const keychainMiss = { until: 0, result: null };
+
+async function readOauthAccessToken(options = {}) {
   const {
     credPath = path.join(getClaudeDir(), '.credentials.json'),
     nowMs = Date.now(),
     platform = process.platform,
-    execKeychain = execFileSync
+    execKeychain = async (...args) => (await promisify(execFile)(...args)).stdout,
+    keychainState = keychainMiss,
+    force = false
   } = options;
 
   // 1. Check standard dotfile (~/.claude/.credentials.json on Windows/Linux, or headless macOS fallback)
+  let fileResult = null;
   try {
-    if (fs.existsSync(credPath)) {
-      const res = parseCredentialJsonString(fs.readFileSync(credPath, 'utf8'), nowMs);
-      if (res && (res.token || res.noticeKey === 'tokenExpired')) {
-        return res;
-      }
-    }
+    fileResult = parseCredentialJsonString(await fs.promises.readFile(credPath, 'utf8'), nowMs);
   } catch {
-    // Fall through to macOS Keychain if applicable
+    // Missing or unreadable; the macOS Keychain may still have it
   }
+  if (fileResult && fileResult.token) return fileResult;
 
-  // 2. Check macOS Keychain ('Claude Code-credentials')
+  // 2. Check macOS Keychain ('Claude Code-credentials'). An expired dotfile can be a leftover there.
   if (platform === 'darwin') {
+    if (!force && keychainState.until > nowMs) return keychainState.result;
+    let keychainResult = null;
     try {
-      const secretOut = execKeychain(
+      const secretOut = await execKeychain(
         '/usr/bin/security',
         ['find-generic-password', '-s', MACOS_KEYCHAIN_SERVICE, '-w'],
-        { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }
+        { encoding: 'utf8', timeout: 3000 }
       );
-      const res = parseCredentialJsonString(String(secretOut || '').trim(), nowMs);
-      if (res) return res;
+      keychainResult = parseCredentialJsonString(String(secretOut || '').trim(), nowMs);
     } catch {
-      return { token: null, noticeKey: 'noCredFile' };
+      // No such item, or access denied
     }
+    if (keychainResult && keychainResult.token) return keychainResult;
+    const miss = keychainResult || (fileResult && fileResult.noticeKey === 'tokenExpired' ? fileResult : null) ||
+      { token: null, noticeKey: 'noCredFile' };
+    // Do not spawn a process on every 15s tick while signed out
+    keychainState.until = nowMs + KEYCHAIN_RETRY_MS;
+    keychainState.result = miss;
+    return miss;
   }
 
+  if (fileResult && fileResult.noticeKey === 'tokenExpired') return fileResult;
   return { token: null, noticeKey: 'noCredFile' };
 }
 
@@ -1002,6 +885,8 @@ function hasPassedReset(quota, nowMs, fetchedAt = 0) {
   return check(quota.session) || check(quota.weekly);
 }
 
+let lastCredentialNotice = null;
+
 async function fetchOrLoadQuota(options = {}) {
   const claudeDir = getClaudeDir();
   const {
@@ -1010,103 +895,119 @@ async function fetchOrLoadQuota(options = {}) {
     apiTtlMs = DEFAULT_API_TTL_MS,
     credPath = path.join(claudeDir, '.credentials.json'),
     cachePath = path.join(claudeDir, 'usage-statusbar-cache.json'),
+    statuslinePath = path.join(path.dirname(cachePath), statusline.DATA_FILE),
     platform = process.platform,
-    execKeychain = execFileSync,
+    execKeychain,
     requestImpl = https.request
   } = options;
+  const lockPath = `${cachePath}.lock`;
 
-  const cached = readSharedCache(cachePath);
-  const cachedQuota = cached && cached.quota ? cached.quota : null;
-  const cachedAgeMs = cached && cached.fetchedAt ? nowMs - cached.fetchedAt : Infinity;
-  const usableCachedQuota = cachedAgeMs <= MAX_STALE_QUOTA_MS ? cachedQuota : null;
-  const history = (cached && Array.isArray(cached.history)) ? cached.history : [];
+  let cached = readSharedCache(cachePath) || {};
+  let changed = false;
 
-  const fromCache = () => ({
-    quota: usableCachedQuota,
-    fetchedAt: (cached && cached.fetchedAt) || null,
-    noticeKey: (cached && cached.noticeKey) || null,
-    noticeArg: (cached && cached.noticeArg) || null,
+  // Numbers piped by Claude Code itself are newer than ours whenever a session is active
+  const sample = statusline.readSample(statuslinePath);
+  const sampleIsNew = sample && sample.at > Math.max(cached.fetchedAt || 0, cached.observedAt || 0) &&
+    nowMs - sample.at <= MAX_STALE_QUOTA_MS;
+  if (sampleIsNew) {
+    const release = acquireLock(lockPath, FETCH_LOCK_MS);
+    if (release) {
+      cached = readSharedCache(cachePath) || {};
+      const known = usableQuota(cached, nowMs);
+      const merged = statusline.mergeSample(known, sample, nowMs);
+      const quota = merged.quota || known;
+      cached = {
+        ...cached,
+        quota: quota || cached.quota,
+        observedAt: quota ? sample.at : cached.observedAt,
+        history: merged.changed ? appendHistory(cached.history, quota, nowMs) : cached.history,
+        daily: merged.changed ? updateDailyPeaks(cached.daily, quota, nowMs) : cached.daily
+      };
+      writeSharedCache(cached, cachePath);
+      release();
+      changed = merged.changed;
+    }
+  }
+
+  const fetchedAt = cached.fetchedAt || 0;
+  const quota = usableQuota(cached, nowMs);
+  const history = Array.isArray(cached.history) ? cached.history : [];
+
+  const fromCache = (extra = {}) => ({
+    quota,
+    lastKnownQuota: cached.quota || null,
+    fetchedAt: Math.max(fetchedAt, cached.observedAt || 0) || null,
+    noticeKey: cached.noticeKey || null,
+    noticeArg: cached.noticeArg || null,
     history,
-    fresh: false
+    daily: cached.daily || [],
+    fresh: changed,
+    ...extra
   });
 
-  if (!force && cached && cached.backoffUntil && cached.backoffUntil > nowMs) {
-    return fromCache();
-  }
+  // A manual refresh may retry after a network error, but never against a rate limit
+  if (cached.backoffUntil > nowMs && (!force || cached.noticeKey === 'rateLimited')) return fromCache();
 
-  const resetDue = hasPassedReset(usableCachedQuota, nowMs, cached && cached.fetchedAt);
-  const effectiveTtl = force || resetDue ? MANUAL_MIN_GAP_MS : apiTtlMs;
+  const resetDue = hasPassedReset(quota, nowMs, fetchedAt);
+  const statuslineLive = sample && nowMs - sample.at <= STATUSLINE_LIVE_MS;
+  const ttl = force || resetDue
+    ? MANUAL_MIN_GAP_MS
+    : statuslineLive ? Math.max(apiTtlMs, STATUSLINE_API_TTL_MS) : apiTtlMs;
+  if (quota && nowMs - fetchedAt < ttl) return fromCache();
 
-  if (usableCachedQuota && cachedAgeMs < effectiveTtl) {
-    return fromCache();
-  }
-
-  if (!force && cached && cached.fetchingUntil && cached.fetchingUntil > nowMs && usableCachedQuota) {
-    return fromCache();
-  }
-
-  const { token, noticeKey: credErr } = readOauthAccessToken({
-    credPath,
-    nowMs,
-    platform,
-    execKeychain
-  });
-
+  const { token, noticeKey: credErr } = await readOauthAccessToken({ credPath, nowMs, platform, execKeychain, force });
   if (!token) {
-    log('warn', `No usable OAuth token (${credErr})`);
-    return { ...fromCache(), noticeKey: credErr, noticeArg: null };
+    if (credErr !== lastCredentialNotice) log('warn', `No usable OAuth token (${credErr})`);
+    lastCredentialNotice = credErr;
+    return fromCache({ noticeKey: credErr, noticeArg: null });
   }
+  lastCredentialNotice = null;
 
-  writeSharedCache(
-    {
-      fetchedAt: (cached && cached.fetchedAt) || 0,
-      backoffUntil: (cached && cached.backoffUntil) || 0,
-      fetchingUntil: nowMs + FETCH_LOCK_MS,
-      noticeKey: (cached && cached.noticeKey) || null,
-      noticeArg: (cached && cached.noticeArg) || null,
-      quota: usableCachedQuota,
-      history
-    },
-    cachePath
-  );
+  const release = acquireLock(lockPath, FETCH_LOCK_MS);
+  if (!release) return fromCache();
+  try {
+    // Another window may have finished a fetch between our cache read and taking the lock
+    const latest = readSharedCache(cachePath);
+    if (latest && (latest.fetchedAt || 0) > fetchedAt && latest.quota) {
+      cached = latest;
+      return fromCache({
+        quota: latest.quota, fetchedAt: latest.fetchedAt, noticeKey: null, noticeArg: null, history: latest.history || []
+      });
+    }
 
-  const res = await requestUsageApi(token, requestImpl);
-  const doneMs = Date.now();
+    const res = await requestUsageApi(token, requestImpl);
+    const doneMs = Date.now();
 
-  if (res.ok) {
-    const nextHistory = appendHistory(history, res.quota, doneMs);
-    writeSharedCache(
-      {
+    if (res.ok) {
+      const next = {
         fetchedAt: doneMs,
-        backoffUntil: 0,
-        fetchingUntil: 0,
-        noticeKey: null,
-        noticeArg: null,
+        observedAt: doneMs,
         quota: res.quota,
-        history: nextHistory
-      },
-      cachePath
-    );
-    log('info', `Usage API HTTP 200: session ${res.quota.session ? res.quota.session.percent : '-'}%, weekly ${res.quota.weekly ? res.quota.weekly.percent : '-'}%`);
-    return { quota: res.quota, fetchedAt: doneMs, noticeKey: null, noticeArg: null, history: nextHistory, fresh: true };
+        history: appendHistory(history, res.quota, doneMs),
+        daily: updateDailyPeaks(cached.daily, res.quota, doneMs)
+      };
+      writeSharedCache(next, cachePath);
+      log('info', `Usage API HTTP 200: session ${res.quota.session ? res.quota.session.percent : '-'}%, weekly ${res.quota.weekly ? res.quota.weekly.percent : '-'}%`);
+      return { ...next, lastKnownQuota: res.quota, noticeKey: null, noticeArg: null, fresh: true };
+    }
+
+    log('warn', `Usage API HTTP ${res.status || 'n/a'} (${res.noticeKey}); backing off ${res.retryAfterSec || 60}s`);
+    const notice = { noticeKey: res.noticeKey, noticeArg: res.noticeArg || null };
+    writeSharedCache({ ...cached, ...notice, backoffUntil: doneMs + (res.retryAfterSec || 60) * 1000 }, cachePath);
+    return fromCache(notice);
+  } finally {
+    release();
   }
+}
 
-  const nextBackoff = doneMs + (res.retryAfterSec || 60) * 1000;
-  log('warn', `Usage API HTTP ${res.status || 'n/a'} (${res.noticeKey}); backing off ${res.retryAfterSec || 60}s`);
-  writeSharedCache(
-    {
-      fetchedAt: (cached && cached.fetchedAt) || 0,
-      backoffUntil: nextBackoff,
-      fetchingUntil: 0,
-      noticeKey: res.noticeKey,
-      noticeArg: res.noticeArg || null,
-      quota: usableCachedQuota,
-      history
-    },
-    cachePath
-  );
-
-  return { ...fromCache(), noticeKey: res.noticeKey, noticeArg: res.noticeArg || null };
+// The cached quota while it is recent enough to show. Model-scoped numbers only come from the API,
+// so they expire on their own when just the status line feed is alive.
+function usableQuota(cached, nowMs) {
+  if (!cached || !cached.quota) return null;
+  const apiFresh = nowMs - (cached.fetchedAt || 0) <= MAX_STALE_QUOTA_MS;
+  if (apiFresh) return cached.quota;
+  if (nowMs - (cached.observedAt || 0) > MAX_STALE_QUOTA_MS) return null;
+  return { ...cached.quota, scoped: [] };
 }
 
 function applyStatusBarStyle(item, quota, settings) {
@@ -1142,6 +1043,7 @@ function activate(context) {
   const cachePath = path.join(claudeDir, 'usage-statusbar-cache.json');
   const notifiedPath = path.join(claudeDir, 'usage-statusbar-notified.json');
   const resumedPath = path.join(claudeDir, 'usage-statusbar-resumed.json');
+  const ledgerPath = path.join(claudeDir, 'usage-statusbar-ledger.json');
   const SELECTED_KEY = 'autoResume.selectedSessions';
   const MESSAGES_KEY = 'autoResume.sessionMessages';
 
@@ -1189,24 +1091,30 @@ function activate(context) {
       const willResume =
         settings.autoResume === 'all' || (settings.autoResume === 'selected' && selected.has(s.sessionId));
       const own = getMessages()[s.sessionId];
-      out.push({ ...s, limit, willResume, message: messageFor(s.sessionId), customMessage: Boolean(own && own.trim()) });
+      const cliContinues = autoResume.cliContinuesItself(
+        { ...s, limit },
+        limit.limited && autoResume.readAutoContinueSetting(claudeDir, s.cwd)
+      );
+      out.push({ ...s, limit, cliContinues, willResume, message: messageFor(s.sessionId), customMessage: Boolean(own && own.trim()) });
     }
     return out;
   };
 
-  const resumeSession = async (s) => {
+  const terminalRetryAt = new Map();
+  const loggedHolds = new Map();
+
+  const resumeSession = async (s, term) => {
     const t = getTranslator(settings.lang);
     const message = messageFor(s.sessionId);
-    if (s.entrypoint === 'cli') {
-      const term = await autoResume.findTerminalForPid(s.pid, vscode.window.terminals || []);
-      if (!term) {
-        log('warn', `Auto-resume: no terminal found for session ${s.sessionId} (pid ${s.pid})`);
-        vscode.window.showWarningMessage(t('resumeNoTerminal', s.name));
-        return;
-      }
+    if (term) {
+      // Esc closes the usage-limit menu if the CLI has it open, so the message cannot pick a menu row.
+      // The pauses keep the TUI from reading Esc + text as Alt+key, and text + Enter as one paste.
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 300));
+      term.sendText('\u001b', false);
+      await pause();
       term.sendText(autoResume.toSingleLine(message), false);
-      // Submit separately so the TUI does not treat the text and Enter as one paste
-      setTimeout(() => term.sendText('\r', false), 300);
+      await pause();
+      term.sendText('\r', false);
       log('info', `Auto-resume: sent resume message (${message.length} chars) to terminal session ${s.sessionId}`);
       vscode.window.showInformationMessage(t('resumedTerminal', s.name));
       return;
@@ -1217,28 +1125,63 @@ function activate(context) {
     vscode.window.showInformationMessage(t('resumedPanel', s.name, message));
   };
 
+  // Records a resume before acting on it. The lock and re-read mean only one window can win.
+  const claimResume = (s, nowMs) => {
+    const release = acquireLock(`${resumedPath}.lock`, FETCH_LOCK_MS);
+    if (!release) return false;
+    try {
+      const resumed = readJsonFile(resumedPath) || {};
+      const key = autoResume.resumeKey(s);
+      if (resumed[key]) return false;
+      for (const [k, at] of Object.entries(resumed)) {
+        if (!Number.isFinite(at) || nowMs - at > NOTIFIED_KEEP_MS) delete resumed[k];
+      }
+      resumed[key] = nowMs;
+      writeJsonAtomic(resumedPath, resumed);
+      return true;
+    } finally {
+      release();
+    }
+  };
+
   const runAutoResume = async (sessions, quota) => {
-    const resumed = readJsonFile(resumedPath) || {};
     const nowMs = Date.now();
-    const due = autoResume.planAutoResume({
+    const { due, held } = autoResume.reviewAutoResume({
       sessions,
       mode: settings.autoResume,
       selected: getSelected(),
-      resumed,
+      resumed: readJsonFile(resumedPath) || {},
       quota,
       nowMs,
-      delayMs: settings.autoResumeDelayMs
+      delayMs: settings.autoResumeDelayMs,
+      maxAgeMs: settings.autoResumeMaxAgeMs,
+      weeklyCap: settings.autoResumeWeeklyCap,
+      maxPerDay: settings.autoResumeMaxPerDay
     });
-    if (!due.length) return;
-    // Record before acting so other windows (or the next tick) never resume the same limit twice
-    for (const [k, at] of Object.entries(resumed)) {
-      if (!Number.isFinite(at) || nowMs - at > NOTIFIED_KEEP_MS) delete resumed[k];
+    for (const { session, reason } of held) {
+      const key = autoResume.resumeKey(session);
+      if (loggedHolds.get(key) === reason) continue;
+      loggedHolds.set(key, reason);
+      log('info', `Auto-resume: holding session ${session.sessionId} (${reason})`);
     }
-    for (const s of due) resumed[`${s.sessionId}|${s.limit.resetsAtMs}`] = nowMs;
-    writeJsonAtomic(resumedPath, resumed);
     for (const s of due) {
+      const key = autoResume.resumeKey(s);
       try {
-        await resumeSession(s);
+        let term = null;
+        if (s.entrypoint === 'cli') {
+          if ((terminalRetryAt.get(key) || 0) > nowMs) continue;
+          term = await autoResume.findTerminalForPid(s.pid, vscode.window.terminals || []);
+          if (!term) {
+            // Not claimed: the terminal may live in another window, or appear later
+            if (!terminalRetryAt.has(key)) {
+              log('warn', `Auto-resume: no terminal found for session ${s.sessionId} (pid ${s.pid})`);
+              vscode.window.showWarningMessage(getTranslator(settings.lang)('resumeNoTerminal', s.name));
+            }
+            terminalRetryAt.set(key, nowMs + TERMINAL_RETRY_MS);
+            continue;
+          }
+        }
+        if (claimResume(s, nowMs)) await resumeSession(s, term);
       } catch (err) {
         log('error', `Auto-resume failed for ${s.sessionId}: ${err && err.message ? err.message : err}`);
       }
@@ -1391,26 +1334,35 @@ function activate(context) {
     item.text = `$(sync~spin) ${getTranslator(settings.lang)('refreshing')}`;
   };
 
-  const notifyThresholds = (quota) => {
+  const notifyThresholds = (quotaState) => {
     const t = getTranslator(settings.lang);
-    const { due, notified } = planNotifications(
-      quota,
+    const nowMs = Date.now();
+    const { due, resets, notified, changed } = planNotifications(
+      quotaState.quota,
       readJsonFile(notifiedPath) || {},
       settings.warningThreshold,
       settings.errorThreshold,
-      Date.now()
+      nowMs,
+      { history: quotaState.history, forecastAlertMs: settings.forecastAlertMs }
     );
-    if (!due.length) return;
-    writeJsonAtomic(notifiedPath, notified);
+    if (changed) writeJsonAtomic(notifiedPath, notified);
 
-    const top = due[0];
-    const label =
-      top.id === 'session' ? t('rowSession') : top.id === 'weekly' ? t('rowWeekly') : t('rowScoped', top.name);
-    const { rel, clock } = formatResetParts(top.resetsAt, Date.now(), settings.lang);
-    const when = clock ? `${rel} (${clock})` : rel;
-    const message = t(top.level === 'error' ? 'notifyError' : 'notifyWarning', label, top.percent, when);
-    const show = top.level === 'error' ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
-    log('info', `Threshold alert: ${top.id} ${top.percent}% (${top.level})`);
+    const label = (d) =>
+      d.id === 'session' ? t('rowSession') : d.id === 'weekly' ? t('rowWeekly') : t('rowScoped', d.name);
+    if (settings.notifyOnReset && resets.length) {
+      vscode.window.showInformationMessage(t('notifyReset', resets.map(label).join(', ')));
+    }
+    if (!due.length) return;
+
+    const message = due
+      .map((d) => {
+        if (d.hitAtMs) return t('notifyForecast', label(d), d.percent, formatClock(d.hitAtMs, nowMs, settings.lang));
+        const { rel, clock } = formatResetParts(d.resetsAt, nowMs, settings.lang);
+        return t(d.level === 'error' ? 'notifyError' : 'notifyWarning', label(d), d.percent, clock ? `${rel} (${clock})` : rel);
+      })
+      .join(' ');
+    const show = due[0].level === 'error' ? vscode.window.showErrorMessage : vscode.window.showWarningMessage;
+    log('info', `Threshold alert: ${due.map((d) => `${d.id} ${d.percent}% (${d.hitAtMs ? 'forecast' : d.level})`).join(', ')}`);
 
     Promise.resolve(show(message, t('notifyOpenUsage'), t('notifyDisable'))).then((choice) => {
       if (choice === t('notifyOpenUsage')) {
@@ -1453,9 +1405,9 @@ function activate(context) {
       render(quotaState, localTokens, Date.now());
 
       if (quotaState.fresh && settings.notifications && quotaState.quota) {
-        notifyThresholds(quotaState.quota);
+        notifyThresholds(quotaState);
       }
-      if (lastSessions.length) await runAutoResume(lastSessions, quotaState.quota);
+      if (lastSessions.length) await runAutoResume(lastSessions, quotaState.lastKnownQuota);
     } catch (err) {
       log('error', `Update failed: ${err && err.message ? err.message : err}`);
       const t = getTranslator(settings.lang);
@@ -1473,12 +1425,70 @@ function activate(context) {
     }
   };
 
+  let syncing = null;
+  const syncLedger = () => {
+    if (!syncing) {
+      syncing = ledger.syncLedger(ledgerPath, getProjectsRoot()).finally(() => {
+        syncing = null;
+      });
+    }
+    return syncing;
+  };
+
+  const openDashboard = async () => {
+    const t = getTranslator(settings.lang);
+    try {
+      const data = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: t('dashLoading') },
+        syncLedger
+      );
+      dashboard.open({
+        ledger: data,
+        daily: lastState.daily || [],
+        t,
+        folders: ((vscode.workspace && vscode.workspace.workspaceFolders) || []).map((f) => f.uri.fsPath),
+        refresh: async () => ({ ledger: await syncLedger(), daily: lastState.daily || [] })
+      });
+    } catch (err) {
+      log('error', `Dashboard failed: ${err && err.message ? err.message : err}`);
+      vscode.window.showErrorMessage(t('dashFailed'));
+    }
+  };
+
+  // Changes the user's Claude Code settings, so it always asks first
+  const setupStatusline = async () => {
+    const t = getTranslator(settings.lang);
+    if (process.platform === 'win32') {
+      vscode.window.showInformationMessage(t('slUnsupported'));
+      return;
+    }
+    const installed = statusline.isInstalled(claudeDir);
+    const action = t(installed ? 'slDisconnect' : 'slConnect');
+    const choice = await vscode.window.showInformationMessage(
+      t(installed ? 'slRemoveAsk' : 'slInstallAsk'),
+      { modal: true },
+      action
+    );
+    if (choice !== action) return;
+    try {
+      if (installed) statusline.uninstall(claudeDir);
+      else statusline.install(claudeDir);
+      log('info', `Status line bridge ${installed ? 'removed' : 'installed'}`);
+      vscode.window.showInformationMessage(t(installed ? 'slRemoved' : 'slInstalled'));
+    } catch (err) {
+      log('error', `Status line setup failed: ${err && err.message ? err.message : err}`);
+      vscode.window.showErrorMessage(t('slFailed'));
+    }
+  };
+
   const showMenu = async () => {
     const t = getTranslator(settings.lang);
     const items = [
       { id: 'refresh', label: `$(refresh) ${t('menuRefresh')}` },
+      { id: 'dashboard', label: `$(graph) ${t('menuDashboard')}` },
       { id: 'usage', label: `$(link-external) ${t('menuUsagePage')}` },
       { id: 'autoResume', label: `$(debug-restart) ${t('menuAutoResume')}` },
+      { id: 'statusline', label: `$(plug) ${t('menuStatusline')}` },
       { id: 'copy', label: `$(copy) ${t('menuCopy')}` },
       { id: 'settings', label: `$(gear) ${t('menuSettings')}` },
       { id: 'log', label: `$(output) ${t('menuLog')}` }
@@ -1489,6 +1499,10 @@ function activate(context) {
       update(true);
     } else if (pick.id === 'usage') {
       vscode.env.openExternal(vscode.Uri.parse(USAGE_PAGE_URL));
+    } else if (pick.id === 'dashboard') {
+      await openDashboard();
+    } else if (pick.id === 'statusline') {
+      await setupStatusline();
     } else if (pick.id === 'autoResume') {
       await manageAutoResume();
     } else if (pick.id === 'copy') {
@@ -1506,6 +1520,14 @@ function activate(context) {
   update(false);
   const timer = setInterval(() => update(false), UI_TICK_MS);
 
+  // Keep the ledger ahead of Claude Code's transcript cleanup even if the dashboard is never opened
+  const backgroundSync = () => {
+    if (Date.now() - ledger.readLedger(ledgerPath).syncedAt < LEDGER_SYNC_MS) return;
+    syncLedger().catch((err) => log('warn', `Ledger sync failed: ${err && err.message ? err.message : err}`));
+  };
+  const firstSync = setTimeout(backgroundSync, LEDGER_FIRST_SYNC_MS);
+  const syncTimer = setInterval(backgroundSync, 60 * 60 * 1000);
+
   const configSub =
     vscode.workspace && vscode.workspace.onDidChangeConfiguration
       ? vscode.workspace.onDidChangeConfiguration((ev) => {
@@ -1518,11 +1540,15 @@ function activate(context) {
   context.subscriptions.push(
     { dispose: () => item.dispose() },
     { dispose: () => clearInterval(timer) },
+    { dispose: () => clearTimeout(firstSync) },
+    { dispose: () => clearInterval(syncTimer) },
     configSub,
     vscode.commands.registerCommand('claudeQuota.refresh', () => update(true)),
     vscode.commands.registerCommand('claudeQuota.showMenu', showMenu),
     vscode.commands.registerCommand('claudeQuota.showLog', () => logChannel && logChannel.show(true)),
-    vscode.commands.registerCommand('claudeQuota.manageAutoResume', manageAutoResume)
+    vscode.commands.registerCommand('claudeQuota.manageAutoResume', manageAutoResume),
+    vscode.commands.registerCommand('claudeQuota.openDashboard', openDashboard),
+    vscode.commands.registerCommand('claudeQuota.setupStatusline', setupStatusline)
   );
   if (logChannel) context.subscriptions.push(logChannel);
 }
@@ -1551,6 +1577,8 @@ module.exports = {
     findModelPricing,
     appendHistory,
     computeForecast,
+    computeWeeklyPace,
+    updateDailyPeaks,
     planNotifications,
     shouldHideItem,
     hasPassedReset,

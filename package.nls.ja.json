@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "ステータスバー項目をクリックしたときの動作。",
   "cfg.clickAction.menu": "クイックメニューを開く（更新、使用量ページ、概要のコピー、設定、ログ）",
   "cfg.clickAction.refresh": "すぐに更新",
-  "cfg.statusBarFormat.desc": "ステータスバーのテキストテンプレート。空欄で既定のレイアウト。プレースホルダー: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`。例: `{icon} {max}%`。",
+  "cfg.statusBarFormat.desc": "ステータスバーのテキストテンプレート。空欄で既定のレイアウト。プレースホルダー: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`。例: `{icon} {max}%`。",
   "cfg.showCostEstimate.desc": "今日のローカルトークン使用量をモデル別に、API 料金換算の推定コストとともにツールチップに表示します。",
   "cfg.hideWhenSignedOut.desc": "Claude Code にサインインしていない場合、ステータスバー項目を非表示にします。",
   "cmd.manageAutoResume": "Claude クォータ: 制限中のセッションを自動再開…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "「制限中のセッションを自動再開…」で選んだセッションのみ",
   "cfg.autoResume.all": "このワークスペースで開いているすべてのセッション",
   "cfg.autoResumeMessage.desc": "再開時にセッションへ送信する既定のメッセージ。「制限中のセッションを自動再開…」でセッションごとに変更できます。",
-  "cfg.autoResumeDelay.desc": "報告されたリセット時刻の後、再開するまで待つ秒数。"
+  "cfg.autoResumeDelay.desc": "報告されたリセット時刻の後、再開するまで待つ秒数。",
+  "cmd.openDashboard": "Claude 使用枠: コストダッシュボードを開く",
+  "cmd.setupStatusline": "Claude 使用枠: Claude Code ステータスライン連携の接続・解除",
+  "cfg.notifyOnReset.desc": "警告が出た使用枠がリセットされたときに通知します。",
+  "cfg.forecastAlert.desc": "使用枠がこの分数以内に尽きると予測されたら警告します。0 で無効。",
+  "cfg.autoResumeWeeklyCap.desc": "週間使用率がこの割合に達したら自動再開しません。",
+  "cfg.autoResumeMaxAge.desc": "リセットからこの分数を過ぎたセッションは再開しません。放置したセッションが動き出すのを防ぎます。",
+  "cfg.autoResumeMaxPerDay.desc": "1 セッションあたり 24 時間以内の自動再開の最大回数。"
 }
