@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "Action effectuée lors d'un clic sur l'élément de la barre d'état.",
   "cfg.clickAction.menu": "Ouvrir un menu rapide (actualiser, page d'utilisation, copier le résumé, paramètres, journal)",
   "cfg.clickAction.refresh": "Actualiser immédiatement",
-  "cfg.statusBarFormat.desc": "Modèle de texte personnalisé pour la barre d'état. Laisser vide pour la disposition par défaut. Variables : `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`. Exemple : `{icon} {max}%`.",
+  "cfg.statusBarFormat.desc": "Modèle de texte personnalisé pour la barre d'état. Laisser vide pour la disposition par défaut. Variables : `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`. Exemple : `{icon} {max}%`.",
   "cfg.showCostEstimate.desc": "Afficher dans l'info-bulle l'utilisation locale de tokens du jour par modèle avec un coût estimé équivalent API.",
   "cfg.hideWhenSignedOut.desc": "Masquer l'élément de la barre d'état lorsque Claude Code n'est pas connecté.",
   "cmd.manageAutoResume": "Quota Claude : Reprise automatique des sessions limitées…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "Seulement les sessions choisies via « Reprise automatique des sessions limitées… »",
   "cfg.autoResume.all": "Toutes les sessions ouvertes de cet espace de travail",
   "cfg.autoResumeMessage.desc": "Message par défaut envoyé lors de la reprise d'une session. Un message différent peut être défini par session dans « Reprise automatique des sessions limitées… ».",
-  "cfg.autoResumeDelay.desc": "Secondes d'attente après l'heure de réinitialisation avant la reprise."
+  "cfg.autoResumeDelay.desc": "Secondes d'attente après l'heure de réinitialisation avant la reprise.",
+  "cmd.openDashboard": "Quota Claude : Ouvrir le tableau des coûts",
+  "cmd.setupStatusline": "Quota Claude : Connecter ou déconnecter la ligne d'état de Claude Code",
+  "cfg.notifyOnReset.desc": "Avertir lorsqu'un quota ayant déclenché une alerte est réinitialisé.",
+  "cfg.forecastAlert.desc": "Alerter lorsqu'un quota devrait s'épuiser dans ce nombre de minutes. 0 pour désactiver.",
+  "cfg.autoResumeWeeklyCap.desc": "Ne plus reprendre automatiquement lorsque l'utilisation hebdomadaire atteint ce pourcentage.",
+  "cfg.autoResumeMaxAge.desc": "Ignorer les sessions dont la limite a été réinitialisée il y a plus de ce nombre de minutes, pour ne pas réveiller les sessions abandonnées.",
+  "cfg.autoResumeMaxPerDay.desc": "Nombre maximal de reprises automatiques par session en 24 heures."
 }

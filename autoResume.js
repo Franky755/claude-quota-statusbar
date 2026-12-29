@@ -3,9 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { readJsonFile } = require('./util');
 
 const TAIL_BYTES = 256 * 1024;
 const LIMIT_ERROR = 'usage_limit_reached';
+const CLI_AUTO_CONTINUE_VERSION = '2.1.234';
+const CLI_GRACE_MS = 10 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 function isPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -109,7 +113,8 @@ function parseLimitState(text) {
         limited: true,
         resetsAtMs: Number.isFinite(resetsAtSec) && resetsAtSec > 0 ? resetsAtSec * 1000 : null,
         limitType: typeof info.rateLimitType === 'string' ? info.rateLimitType : null,
-        limitedAt: Date.parse(o.timestamp) || null
+        limitedAt: Date.parse(o.timestamp) || null,
+        version: typeof o.version === 'string' ? o.version : null
       };
     }
     return { limited: false };
@@ -133,29 +138,99 @@ function isInsideFolders(cwd, folders, platform = process.platform) {
   });
 }
 
-function quotaStillBlocked(quota, limitType) {
-  if (!quota) return false;
-  const bucket = limitType && /seven|week/i.test(limitType) ? quota.weekly : quota.session;
-  return Boolean(bucket && typeof bucket.percent === 'number' && bucket.percent >= 100);
+// Why a session must not be resumed yet, or null when the quota allows it. A bucket whose reset time
+// has passed counts as empty, so the last known numbers stay useful after the token expires overnight.
+function quotaHoldReason(quota, limitType, nowMs = Date.now(), weeklyCap = 100) {
+  if (!quota || (!quota.session && !quota.weekly)) return 'quotaUnknown';
+  const live = (b) => {
+    if (!b || typeof b.percent !== 'number') return 0;
+    const reset = Date.parse(b.resetsAt);
+    return Number.isFinite(reset) && reset <= nowMs ? 0 : b.percent;
+  };
+  if (live(quota.session) >= 100) return 'sessionExhausted';
+  if (live(quota.weekly) >= 100) return 'weeklyExhausted';
+  if (live(quota.weekly) >= weeklyCap) return 'weeklyCap';
+  const type = String(limitType || '').toLowerCase();
+  const scoped = (quota.scoped || []).find((s) => s.name && type.includes(String(s.name).toLowerCase()));
+  return live(scoped) >= 100 ? 'modelExhausted' : null;
 }
 
-// Pure decision step: which limited sessions should be resumed right now.
-function planAutoResume({ sessions, mode, selected, resumed, quota, nowMs, delayMs }) {
-  if (mode === 'off') return [];
+function versionAtLeast(version, min) {
+  const a = String(version || '').split('.').map(Number);
+  const b = min.split('.').map(Number);
+  if (a.length < 3 || a.some((n) => !Number.isFinite(n))) return false;
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return true;
+}
+
+// autoContinueAtUsageLimit counts only in user settings; when unset there, a project file that
+// mentions the key switches the feature off.
+function readAutoContinueSetting(claudeDir, cwd) {
+  const user = readJsonFile(path.join(claudeDir, 'settings.json')) || {};
+  if (typeof user.autoContinueAtUsageLimit === 'boolean') return user.autoContinueAtUsageLimit;
+  if (!cwd) return true;
+  return !['settings.json', 'settings.local.json'].some((f) => {
+    const project = readJsonFile(path.join(cwd, '.claude', f));
+    return project && 'autoContinueAtUsageLimit' in project;
+  });
+}
+
+// Recent CLI versions wait and continue by themselves, unless the reset is more than a day away
+function cliContinuesItself(session, autoContinueSetting = true) {
+  const { limit, entrypoint } = session;
+  if (entrypoint !== 'cli' || !autoContinueSetting || !limit || !limit.resetsAtMs) return false;
+  if (!versionAtLeast(limit.version, CLI_AUTO_CONTINUE_VERSION)) return false;
+  return !limit.limitedAt || limit.resetsAtMs - limit.limitedAt <= DAY_MS;
+}
+
+const resumeKey = (s) => `${s.sessionId}|${s.limit.resetsAtMs}`;
+
+function countRecentResumes(resumed, sessionId, nowMs) {
+  return Object.entries(resumed || {}).filter(([k, at]) => k.startsWith(`${sessionId}|`) && nowMs - at < DAY_MS).length;
+}
+
+// Pure decision step: which limited sessions should be resumed right now, and why others wait.
+function reviewAutoResume({
+  sessions, mode, selected, resumed, quota, nowMs, delayMs,
+  maxAgeMs = 2 * 60 * 60 * 1000, weeklyCap = 100, maxPerDay = Infinity
+}) {
+  const due = [];
+  const held = [];
+  if (mode === 'off') return { due, held };
   const picked = new Set(selected || []);
   const done = resumed || {};
-  const due = [];
   for (const s of sessions || []) {
     if (!s.limit || !s.limit.limited || !s.limit.resetsAtMs) continue;
     if (mode !== 'all' && !picked.has(s.sessionId)) continue;
     if (s.status !== 'idle') continue;
-    if (nowMs < s.limit.resetsAtMs + (delayMs || 0)) continue;
-    if (done[`${s.sessionId}|${s.limit.resetsAtMs}`]) continue;
-    if (quotaStillBlocked(quota, s.limit.limitType)) continue;
-    due.push(s);
+    const dueAt = s.limit.resetsAtMs + (delayMs || 0);
+    if (nowMs < dueAt || done[resumeKey(s)]) continue;
+    const hold = (reason) => held.push({ session: s, reason });
+    // Long after the reset the user has probably moved on; do not wake abandoned sessions
+    if (nowMs - dueAt > maxAgeMs) {
+      hold('tooOld');
+      continue;
+    }
+    if (s.cliContinues) {
+      // Still limited after the grace period: the CLI wait was cancelled or needs Enter after sleep.
+      // Only an explicit pick overrides that.
+      if (mode === 'all' || nowMs < dueAt + CLI_GRACE_MS) {
+        hold('cliContinues');
+        continue;
+      }
+    }
+    if (countRecentResumes(done, s.sessionId, nowMs) >= maxPerDay) {
+      hold('maxPerDay');
+      continue;
+    }
+    const reason = quotaHoldReason(quota, s.limit.limitType, nowMs, weeklyCap);
+    if (reason) hold(reason);
+    else due.push(s);
   }
-  return due;
+  return { due, held };
 }
+
+const planAutoResume = (args) => reviewAutoResume(args).due;
 
 // Per-session message wins over the global default; blank entries fall back too
 function resolveResumeMessage(sessionId, messages, defaultMessage) {
@@ -219,7 +294,11 @@ module.exports = {
   readTail,
   parseLimitState,
   isInsideFolders,
-  quotaStillBlocked,
+  quotaHoldReason,
+  readAutoContinueSetting,
+  cliContinuesItself,
+  resumeKey,
+  reviewAutoResume,
   planAutoResume,
   resolveResumeMessage,
   toSingleLine,

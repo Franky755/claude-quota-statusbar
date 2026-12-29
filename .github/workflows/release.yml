@@ -9,8 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
   test:
@@ -20,8 +19,20 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: npm run check
+      - run: npm test
+
+  # Not in the release job's needs: macOS runners can be unavailable and must not block a release
+  test-macos:
+    name: Test (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - run: npm run check
@@ -30,34 +41,42 @@ jobs:
   release:
     name: Package VSIX & Publish
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     env:
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
+      - name: Check that the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - name: Generate Icon & Package VSIX
         run: |
           npm run generate-icon
-          npx --yes @vscode/vsce package --no-dependencies -o claude-quota-statusbar.vsix
+          VSIX="claude-quota-statusbar-$(node -p "require('./package.json').version").vsix"
+          echo "VSIX=$VSIX" >> "$GITHUB_ENV"
+          npx --yes @vscode/vsce@4.1.1 package --no-dependencies -o "$VSIX"
       - name: Upload VSIX to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
-          files: claude-quota-statusbar.vsix
+          files: ${{ env.VSIX }}
           generate_release_notes: true
       - name: Publish to VS Code Marketplace (OIDC Trusted Publishing / VSCE_PAT)
         run: |
           if [ -n "$VSCE_PAT" ]; then
-            npx --yes @vscode/vsce publish --packagePath claude-quota-statusbar.vsix --skip-duplicate -p "$VSCE_PAT"
+            npx --yes @vscode/vsce@4.1.1 publish --packagePath "$VSIX" --skip-duplicate -p "$VSCE_PAT"
           else
-            npx --yes @vscode/vsce publish --packagePath claude-quota-statusbar.vsix --oidc --skip-duplicate
+            npx --yes @vscode/vsce@4.1.1 publish --packagePath "$VSIX" --oidc --skip-duplicate
           fi
       - name: Publish to Open VSX Registry (if OVSX_PAT configured)
         if: env.OVSX_PAT != ''
-        run: npx --yes ovsx publish claude-quota-statusbar.vsix --skip-duplicate -p "$OVSX_PAT"
+        run: npx --yes ovsx@1.5.0 publish "$VSIX" --skip-duplicate -p "$OVSX_PAT"
 

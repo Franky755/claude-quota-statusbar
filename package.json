@@ -3,7 +3,7 @@
   "displayName": "%ext.displayName%",
   "description": "%ext.description%",
   "publisher": "Franky755",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "MIT",
   "icon": "images/icon.png",
   "author": {
@@ -55,6 +55,14 @@
       {
         "command": "claudeQuota.manageAutoResume",
         "title": "%cmd.manageAutoResume%"
+      },
+      {
+        "command": "claudeQuota.openDashboard",
+        "title": "%cmd.openDashboard%"
+      },
+      {
+        "command": "claudeQuota.setupStatusline",
+        "title": "%cmd.setupStatusline%"
       }
     ],
     "configuration": {
@@ -172,30 +180,69 @@
             "%cfg.autoResume.selected%",
             "%cfg.autoResume.all%"
           ],
-          "description": "%cfg.autoResume.desc%"
+          "description": "%cfg.autoResume.desc%",
+          "scope": "application"
         },
         "claudeQuota.autoResumeMessage": {
           "type": "string",
           "default": "continue",
-          "description": "%cfg.autoResumeMessage.desc%"
+          "description": "%cfg.autoResumeMessage.desc%",
+          "scope": "application"
         },
         "claudeQuota.autoResumeDelaySeconds": {
           "type": "number",
           "default": 60,
           "minimum": 0,
           "maximum": 1800,
-          "description": "%cfg.autoResumeDelay.desc%"
+          "description": "%cfg.autoResumeDelay.desc%",
+          "scope": "application"
+        },
+        "claudeQuota.notifyOnReset": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.notifyOnReset.desc%"
+        },
+        "claudeQuota.forecastAlertMinutes": {
+          "type": "number",
+          "default": 30,
+          "minimum": 0,
+          "maximum": 180,
+          "description": "%cfg.forecastAlert.desc%"
+        },
+        "claudeQuota.autoResumeWeeklyCap": {
+          "type": "number",
+          "default": 95,
+          "minimum": 10,
+          "maximum": 100,
+          "description": "%cfg.autoResumeWeeklyCap.desc%",
+          "scope": "application"
+        },
+        "claudeQuota.autoResumeMaxAgeMinutes": {
+          "type": "number",
+          "default": 120,
+          "minimum": 10,
+          "maximum": 1440,
+          "description": "%cfg.autoResumeMaxAge.desc%",
+          "scope": "application"
+        },
+        "claudeQuota.autoResumeMaxPerDay": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 10,
+          "description": "%cfg.autoResumeMaxPerDay.desc%",
+          "scope": "application"
         }
       }
     }
   },
   "scripts": {
     "generate-icon": "node scripts/generate-icon.js",
-    "check": "node --check extension.js",
-    "test": "node test/extension.test.js",
-    "package": "npx --yes @vscode/vsce package --no-dependencies",
-    "publish:vsce": "npx --yes @vscode/vsce publish --no-dependencies",
-    "publish:ovsx": "npx --yes ovsx publish",
+    "check": "node --check extension.js && node --check autoResume.js && node --check usage.js && node --check ledger.js && node --check statusline.js && node --check dashboard.js && node --check util.js && node --check media/dashboard.js",
+    "test": "node test/extension.test.js && node test/features.test.js",
+    "package": "npx --yes @vscode/vsce@4.1.1 package --no-dependencies",
+    "publish:vsce": "npx --yes @vscode/vsce@4.1.1 publish --no-dependencies",
+    "publish:ovsx": "npx --yes ovsx@1.5.0 publish",
     "screenshots": "node scripts/generate-screenshots.js"
   }
 }

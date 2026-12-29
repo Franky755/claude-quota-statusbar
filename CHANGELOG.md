@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.2.0] - Unreleased
+
+### Added
+- Cost dashboard with per-session detail (tokens, requests, cost and a per-model split, including subagents). Project totals are the sum of their sessions. Filter by project and by 7 days, 30 days or all time; export to CSV.
+- Per-session cost ledger (`~/.claude/usage-statusbar-ledger.json`), synced daily, so totals survive Claude Code's transcript cleanup.
+- Optional quota feed from Claude Code's own status line (macOS and Linux), with fewer API calls and no token needed. An existing status line keeps working.
+- Weekly pace in the tooltip and as `{weeklyPace}`, forecasts for model-scoped quotas, and today's usage by project.
+- Notifications when an alerted quota resets (`notifyOnReset`) and before a quota is forecast to run out (`forecastAlertMinutes`).
+- Auto-resume limits: `autoResumeWeeklyCap`, `autoResumeMaxAgeMinutes` and `autoResumeMaxPerDay`.
+
+### Changed
+- Auto-resume leaves sessions to Claude Code 2.1.234+ when it continues them by itself. A session you picked is taken over only if it is still stopped 10 minutes later.
+- Prices moved to `pricing.json`.
+
+### Fixed
+- Auto-resume woke sessions whose limit had reset days ago, ignored an exhausted weekly quota, and ran without knowing the quota.
+- Auto-resume gave up for good when the terminal was not found on the first try.
+- Outdated prices for Opus 5.6, Fable 5.2, Mythos 5.1/5.2 and Sonnet 5.5/5.6, and missing long-prompt rates for Haiku 5.5.
+- Output tokens were undercounted when a message was logged in several steps.
+- Only one alert was shown when several quotas crossed a threshold together, and small shifts in the reported reset time could repeat alerts.
+- macOS: an expired credentials file hid a valid Keychain token, and Keychain lookups blocked the extension host.
+- Manual refresh no longer bypasses an `HTTP 429` backoff, and the fetch lock between windows is now atomic.
+
+### Security
+- Auto-resume settings can no longer be set by a workspace, so a cloned repository cannot choose what is typed into a Claude session.
+
 ## [1.1.0] - 2026-11-25
 
 ### Added

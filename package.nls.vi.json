@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "Hành động khi bấm vào mục trên thanh trạng thái.",
   "cfg.clickAction.menu": "Mở menu nhanh (làm mới, trang mức sử dụng, sao chép tóm tắt, cài đặt, nhật ký)",
   "cfg.clickAction.refresh": "Làm mới ngay lập tức",
-  "cfg.statusBarFormat.desc": "Mẫu hiển thị tùy chỉnh trên thanh trạng thái. Để trống để dùng bố cục mặc định. Biến hỗ trợ: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`. Ví dụ: `{icon} {max}%`.",
+  "cfg.statusBarFormat.desc": "Mẫu hiển thị tùy chỉnh trên thanh trạng thái. Để trống để dùng bố cục mặc định. Biến hỗ trợ: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`. Ví dụ: `{icon} {max}%`.",
   "cfg.showCostEstimate.desc": "Hiển thị token cục bộ hôm nay theo từng mô hình kèm chi phí ước tính quy đổi theo giá API trong chú giải.",
   "cfg.hideWhenSignedOut.desc": "Ẩn mục trên thanh trạng thái khi Claude Code chưa đăng nhập.",
   "cmd.manageAutoResume": "Hạn mức Claude: Tự tiếp tục các phiên bị giới hạn…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "Chỉ các phiên đã chọn qua \"Tự tiếp tục các phiên bị giới hạn…\"",
   "cfg.autoResume.all": "Mọi phiên đang mở trong workspace này",
   "cfg.autoResumeMessage.desc": "Tin nhắn mặc định gửi vào phiên khi tự tiếp tục. Có thể đặt tin nhắn riêng cho từng phiên trong \"Tự tiếp tục các phiên bị giới hạn…\".",
-  "cfg.autoResumeDelay.desc": "Số giây chờ thêm sau thời điểm đặt lại trước khi tự tiếp tục."
+  "cfg.autoResumeDelay.desc": "Số giây chờ thêm sau thời điểm đặt lại trước khi tự tiếp tục.",
+  "cmd.openDashboard": "Hạn mức Claude: Mở bảng chi phí",
+  "cmd.setupStatusline": "Hạn mức Claude: Kết nối hoặc ngắt nguồn status line Claude Code",
+  "cfg.notifyOnReset.desc": "Thông báo khi một hạn mức từng bị cảnh báo được đặt lại.",
+  "cfg.forecastAlert.desc": "Cảnh báo khi dự báo hạn mức sẽ hết trong số phút này. Đặt 0 để tắt.",
+  "cfg.autoResumeWeeklyCap.desc": "Không tự tiếp tục phiên khi mức dùng tuần đã đạt phần trăm này.",
+  "cfg.autoResumeMaxAge.desc": "Bỏ qua phiên đã được đặt lại hạn mức quá số phút này, để không đánh thức các phiên bỏ dở.",
+  "cfg.autoResumeMaxPerDay.desc": "Số lần tự tiếp tục tối đa cho mỗi phiên trong 24 giờ."
 }

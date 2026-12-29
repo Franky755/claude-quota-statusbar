@@ -214,7 +214,8 @@ async function main() {
   const missingCred = path.join(tmpDir, 'missing.json');
   const MAC_SECRET = 'sk-ant-oat01-MAC_KEYCHAIN_SECRET_DO_NOT_LEAK';
 
-  const macRes = readOauthAccessToken({
+  const macRes = await readOauthAccessToken({
+    keychainState: { until: 0 },
     credPath: missingCred,
     nowMs,
     platform: 'darwin',
@@ -409,8 +410,6 @@ async function main() {
   alertQuota.session.percent = 97;
   plan = planNotifications(alertQuota, plan.notified, 80, 95, nowMs + 2 * MIN);
   assert.deepStrictEqual(plan.due.map((d) => `${d.id}:${d.level}`), ['session:error'], 'escalation is announced');
-  const afterReset = planNotifications(alertQuota, plan.notified, 80, 95, nowMs + 3 * HOUR);
-  assert.ok(!Object.keys(afterReset.notified).some((k) => k.startsWith('session|') && k.endsWith(resetIso) && afterReset.due.length === 0));
 
   console.log('8. Testing hide-when-signed-out & plain-text summary...');
   assert.strictEqual(shouldHideItem({ quota: null, noticeKey: 'noCredFile' }, { hideWhenSignedOut: true }), true);
@@ -524,7 +523,7 @@ async function main() {
   }
   assert.strictEqual(createdItems[0].command, 'claudeQuota.showMenu');
   assert.strictEqual(createdItems[0].shown, false, 'item hidden when no credentials and hideWhenSignedOut is on');
-  for (const id of ['claudeQuota.refresh', 'claudeQuota.showMenu', 'claudeQuota.showLog', 'claudeQuota.manageAutoResume']) {
+  for (const id of ['claudeQuota.refresh', 'claudeQuota.showMenu', 'claudeQuota.showLog', 'claudeQuota.manageAutoResume', 'claudeQuota.openDashboard', 'claudeQuota.setupStatusline']) {
     assert.strictEqual(typeof registeredCommands[id], 'function', `${id} registered`);
   }
   for (const s of subscriptions) s.dispose();

@@ -16,7 +16,7 @@
   "cfg.clickAction.desc": "O que acontece ao clicar no item da barra de status.",
   "cfg.clickAction.menu": "Abrir um menu rápido (atualizar, página de uso, copiar resumo, configurações, log)",
   "cfg.clickAction.refresh": "Atualizar imediatamente",
-  "cfg.statusBarFormat.desc": "Modelo de texto personalizado da barra de status. Deixe vazio para o layout padrão. Marcadores: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{scoped}`, `{max}`. Exemplo: `{icon} {max}%`.",
+  "cfg.statusBarFormat.desc": "Modelo de texto personalizado da barra de status. Deixe vazio para o layout padrão. Marcadores: `{icon}`, `{session}`, `{sessionReset}`, `{weekly}`, `{weeklyReset}`, `{weeklyPace}`, `{scoped}`, `{max}`. Exemplo: `{icon} {max}%`.",
   "cfg.showCostEstimate.desc": "Mostrar na dica o uso local de tokens de hoje por modelo com custo estimado equivalente na API.",
   "cfg.hideWhenSignedOut.desc": "Ocultar o item da barra de status quando o Claude Code não estiver conectado.",
   "cmd.manageAutoResume": "Cota do Claude: Retomar automaticamente sessões limitadas…",
@@ -25,5 +25,12 @@
   "cfg.autoResume.selected": "Apenas sessões escolhidas em \"Retomar automaticamente sessões limitadas…\"",
   "cfg.autoResume.all": "Todas as sessões abertas neste workspace",
   "cfg.autoResumeMessage.desc": "Mensagem padrão enviada ao retomar uma sessão. Você pode definir uma mensagem diferente por sessão em \"Retomar automaticamente sessões limitadas…\".",
-  "cfg.autoResumeDelay.desc": "Segundos de espera após o horário de redefinição antes de retomar."
+  "cfg.autoResumeDelay.desc": "Segundos de espera após o horário de redefinição antes de retomar.",
+  "cmd.openDashboard": "Cota do Claude: Abrir painel de custos",
+  "cmd.setupStatusline": "Cota do Claude: Conectar ou desconectar a linha de status do Claude Code",
+  "cfg.notifyOnReset.desc": "Avisar quando uma cota que gerou alerta for redefinida.",
+  "cfg.forecastAlert.desc": "Avisar quando a previsão for de que a cota acabe neste número de minutos. 0 desativa.",
+  "cfg.autoResumeWeeklyCap.desc": "Não retomar automaticamente quando o uso semanal atingir esta porcentagem.",
+  "cfg.autoResumeMaxAge.desc": "Ignorar sessões cujo limite foi redefinido há mais do que estes minutos, para não acordar sessões abandonadas.",
+  "cfg.autoResumeMaxPerDay.desc": "Máximo de retomadas automáticas por sessão em 24 horas."
 }
