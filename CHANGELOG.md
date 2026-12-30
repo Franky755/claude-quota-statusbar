@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-30
 
 ### Added
 - Cost dashboard with per-session detail (tokens, requests, cost and a per-model split, including subagents). Project totals are the sum of their sessions. Filter by project and by 7 days, 30 days or all time; export to CSV.
