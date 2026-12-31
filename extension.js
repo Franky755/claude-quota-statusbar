@@ -16,6 +16,7 @@ const { zeroBucket, freshTokens, estimateCostUsd, findModelPricing } = usage;
 
 const USAGE_API_URL = 'https://api.anthropic.com/api/oauth/usage';
 const USAGE_PAGE_URL = 'https://claude.ai/settings/usage';
+const SPONSOR_URL = require('./package.json').sponsor.url;
 const ANTHROPIC_BETA = 'oauth-2025-04-20';
 const MACOS_KEYCHAIN_SERVICE = 'Claude Code-credentials';
 const EXTENSION_ID = 'Franky755.claude-quota-statusbar';
@@ -1498,7 +1499,8 @@ function activate(context) {
       { id: 'statusline', label: `$(plug) ${t('menuStatusline')}` },
       { id: 'copy', label: `$(copy) ${t('menuCopy')}` },
       { id: 'settings', label: `$(gear) ${t('menuSettings')}` },
-      { id: 'log', label: `$(output) ${t('menuLog')}` }
+      { id: 'log', label: `$(output) ${t('menuLog')}` },
+      { id: 'sponsor', label: `$(heart) ${t('menuSponsor')}` }
     ];
     const pick = await vscode.window.showQuickPick(items, { placeHolder: t('menuPlaceholder') });
     if (!pick) return;
@@ -1506,6 +1508,8 @@ function activate(context) {
       update(true);
     } else if (pick.id === 'usage') {
       vscode.env.openExternal(vscode.Uri.parse(USAGE_PAGE_URL));
+    } else if (pick.id === 'sponsor') {
+      vscode.env.openExternal(vscode.Uri.parse(SPONSOR_URL));
     } else if (pick.id === 'dashboard') {
       await openDashboard();
     } else if (pick.id === 'statusline') {

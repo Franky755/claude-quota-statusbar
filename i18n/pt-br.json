@@ -49,6 +49,7 @@
   "menuCopy": "Copiar resumo da cota",
   "menuSettings": "Abrir configurações",
   "menuLog": "Mostrar log",
+  "menuSponsor": "Patrocinar esta extensão",
   "copied": "Resumo da cota copiado para a área de transferência.",
   "note.noCredFile": "Credenciais do Claude Code não encontradas",
   "note.noOauthToken": "Não conectado com o Claude OAuth",

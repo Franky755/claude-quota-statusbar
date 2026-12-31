@@ -49,6 +49,7 @@
   "menuCopy": "Sao chép tóm tắt hạn mức",
   "menuSettings": "Mở cài đặt",
   "menuLog": "Xem nhật ký",
+  "menuSponsor": "Tài trợ cho tiện ích này",
   "copied": "Đã sao chép tóm tắt hạn mức.",
   "note.noCredFile": "Chưa tìm thấy thông tin đăng nhập Claude Code",
   "note.noOauthToken": "Chưa đăng nhập tài khoản Claude OAuth",

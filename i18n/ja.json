@@ -49,6 +49,7 @@
   "menuCopy": "クォータの概要をコピー",
   "menuSettings": "設定を開く",
   "menuLog": "ログを表示",
+  "menuSponsor": "この拡張機能を支援する",
   "copied": "クォータの概要をクリップボードにコピーしました。",
   "note.noCredFile": "Claude Code の認証情報が見つかりません",
   "note.noOauthToken": "Claude OAuth でサインインしていません",

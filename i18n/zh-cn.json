@@ -49,6 +49,7 @@
   "menuCopy": "复制配额摘要",
   "menuSettings": "打开设置",
   "menuLog": "显示日志",
+  "menuSponsor": "赞助此扩展",
   "copied": "配额摘要已复制到剪贴板。",
   "note.noCredFile": "未找到 Claude Code 凭据",
   "note.noOauthToken": "未通过 Claude OAuth 登录",

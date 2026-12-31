@@ -49,6 +49,7 @@
   "menuCopy": "Kontingentübersicht kopieren",
   "menuSettings": "Einstellungen öffnen",
   "menuLog": "Protokoll anzeigen",
+  "menuSponsor": "Diese Erweiterung unterstützen",
   "copied": "Kontingentübersicht in die Zwischenablage kopiert.",
   "note.noCredFile": "Claude Code-Anmeldedaten nicht gefunden",
   "note.noOauthToken": "Nicht mit Claude OAuth angemeldet",
