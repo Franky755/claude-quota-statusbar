@@ -3,7 +3,7 @@
   "displayName": "%ext.displayName%",
   "description": "%ext.description%",
   "publisher": "Franky755",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "license": "MIT",
   "icon": "images/icon.png",
   "author": {
@@ -16,6 +16,9 @@
   },
   "bugs": {
     "url": "https://github.com/Franky755/claude-quota-statusbar/issues"
+  },
+  "sponsor": {
+    "url": "https://github.com/sponsors/Franky755"
   },
   "homepage": "https://github.com/Franky755/claude-quota-statusbar#readme",
   "engines": {

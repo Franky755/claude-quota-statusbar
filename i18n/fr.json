@@ -49,6 +49,7 @@
   "menuCopy": "Copier le résumé du quota",
   "menuSettings": "Ouvrir les paramètres",
   "menuLog": "Afficher le journal",
+  "menuSponsor": "Soutenir cette extension",
   "copied": "Résumé du quota copié dans le presse-papiers.",
   "note.noCredFile": "Identifiants Claude Code introuvables",
   "note.noOauthToken": "Non connecté avec Claude OAuth",

@@ -49,6 +49,7 @@
   "menuCopy": "할당량 요약 복사",
   "menuSettings": "설정 열기",
   "menuLog": "로그 보기",
+  "menuSponsor": "이 확장 후원하기",
   "copied": "할당량 요약을 클립보드에 복사했습니다.",
   "note.noCredFile": "Claude Code 자격 증명을 찾을 수 없음",
   "note.noOauthToken": "Claude OAuth로 로그인하지 않음",

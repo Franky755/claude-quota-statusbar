@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.2] - Unreleased
+
+### Added
+- Sponsor link in the click menu, on the Marketplace page and in the GitHub repository.
+
 ## [1.2.1] - 2026-12-31
 
 ### Fixed

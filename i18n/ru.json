@@ -49,6 +49,7 @@
   "menuCopy": "Скопировать сводку квоты",
   "menuSettings": "Открыть настройки",
   "menuLog": "Показать журнал",
+  "menuSponsor": "Поддержать расширение",
   "copied": "Сводка квоты скопирована в буфер обмена.",
   "note.noCredFile": "Учётные данные Claude Code не найдены",
   "note.noOauthToken": "Вход через Claude OAuth не выполнен",

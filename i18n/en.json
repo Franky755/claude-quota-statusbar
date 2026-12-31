@@ -49,6 +49,7 @@
   "menuCopy": "Copy quota summary",
   "menuSettings": "Open settings",
   "menuLog": "Show log",
+  "menuSponsor": "Sponsor this extension",
   "copied": "Quota summary copied to clipboard.",
   "note.noCredFile": "Claude Code credentials not found",
   "note.noOauthToken": "Not signed in with Claude OAuth",

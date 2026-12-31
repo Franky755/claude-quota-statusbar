@@ -49,6 +49,7 @@
   "menuCopy": "Copiar resumen de cuota",
   "menuSettings": "Abrir configuración",
   "menuLog": "Mostrar registro",
+  "menuSponsor": "Patrocinar esta extensión",
   "copied": "Resumen de cuota copiado al portapapeles.",
   "note.noCredFile": "No se encontraron credenciales de Claude Code",
   "note.noOauthToken": "No has iniciado sesión con Claude OAuth",
