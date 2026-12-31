@@ -5,9 +5,10 @@ const os = require('os');
 const path = require('path');
 const Module = require('module');
 
+const vscodeMock = { env: { language: 'en' } };
 const origLoad = Module._load;
 Module._load = function (request) {
-  return request === 'vscode' ? { env: { language: 'en' } } : origLoad.apply(this, arguments);
+  return request === 'vscode' ? vscodeMock : origLoad.apply(this, arguments);
 };
 
 const x = require('../extension.js')._internal;
@@ -264,6 +265,38 @@ const tests = {
     fs.writeFileSync(settingsFile, '{ broken');
     assert.throws(() => statusline.install(home));
     assert.strictEqual(fs.readFileSync(settingsFile, 'utf8'), '{ broken', 'an unreadable settings file is left alone');
+  },
+
+  async 'dashboard: opens on the current project, reports a failed refresh'() {
+    const projects = [{ projectDir: 'a', path: '' }, { projectDir: 'b', path: 'D:\\Code\\shop' }];
+    assert.strictEqual(dashboard.findProject(projects, ['d:\\Code\\shop'], 'win32').projectDir, 'b', 'drive letter case is ignored on Windows');
+    assert.strictEqual(dashboard.findProject(projects, ['d:\\Code\\shop-2'], 'win32'), null);
+    assert.strictEqual(dashboard.findProject([{ path: '/w/Shop' }], ['/w/shop'], 'linux'), null, 'case matters on Linux');
+    assert.strictEqual(dashboard.findProject(projects, undefined), null);
+
+    const errors = [];
+    const posted = [];
+    let send;
+    vscodeMock.ViewColumn = { Active: 1 };
+    vscodeMock.window = {
+      showErrorMessage: (m) => errors.push(m),
+      createWebviewPanel: () => ({
+        onDidDispose() {},
+        webview: { cspSource: 'x:', html: '', onDidReceiveMessage: (f) => { send = f; }, postMessage: (v) => posted.push(v) }
+      })
+    };
+    let fail = true;
+    const refresh = async () => {
+      if (fail) throw new Error('disk');
+      return { ledger: { sessions: {} }, daily: [] };
+    };
+    const t = x.getTranslator('en');
+    dashboard.open({ ledger: { sessions: {} }, daily: [], t, folders: [], refresh });
+    await send({ type: 'refresh' });
+    assert.deepStrictEqual([errors, posted.length], [[t('dashFailed')], 0]);
+    fail = false;
+    await send({ type: 'refresh' });
+    assert.deepStrictEqual([errors.length, posted.length], [1, 1], 'a later refresh works again');
   },
 
   'manifest: scope and translations'() {

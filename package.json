@@ -3,7 +3,7 @@
   "displayName": "%ext.displayName%",
   "description": "%ext.description%",
   "publisher": "Franky755",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "icon": "images/icon.png",
   "author": {

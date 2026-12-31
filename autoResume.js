@@ -294,6 +294,7 @@ module.exports = {
   readTail,
   parseLimitState,
   isInsideFolders,
+  normalizePath,
   quotaHoldReason,
   readAutoContinueSetting,
   cliContinuesItself,
