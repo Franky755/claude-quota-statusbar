@@ -1447,7 +1447,14 @@ function activate(context) {
         daily: lastState.daily || [],
         t,
         folders: ((vscode.workspace && vscode.workspace.workspaceFolders) || []).map((f) => f.uri.fsPath),
-        refresh: async () => ({ ledger: await syncLedger(), daily: lastState.daily || [] })
+        refresh: async () => {
+          try {
+            return { ledger: await syncLedger(), daily: lastState.daily || [] };
+          } catch (err) {
+            log('error', `Dashboard refresh failed: ${err && err.message ? err.message : err}`);
+            throw err;
+          }
+        }
       });
     } catch (err) {
       log('error', `Dashboard failed: ${err && err.message ? err.message : err}`);

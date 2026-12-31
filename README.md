@@ -176,7 +176,7 @@ Tiện ích mã nguồn mở hiển thị **thời gian thực** phần trăm h�
 - **An toàn**: khóa xác thực chỉ đọc trong bộ nhớ và chỉ gửi tới `api.anthropic.com`, không qua máy chủ trung gian, không ghi ra nhật ký hay tệp bộ đệm.
 
 ### Cài đặt thủ công từ tệp `.vsix`
-1. Tải tệp `claude-quota-statusbar-1.2.0.vsix` trong mục **Releases** trên GitHub.
+1. Tải tệp `claude-quota-statusbar-1.2.1.vsix` trong mục **Releases** trên GitHub.
 2. Mở VS Code ➔ nhấn `Ctrl+Shift+P` (`Cmd+Shift+P` trên macOS) ➔ chọn **Extensions: Install from VSIX...** ➔ chọn tệp vừa tải.
 
 ## License

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { normalizePath } = require('./autoResume');
 const ledgerLib = require('./ledger');
 
 const LABELS = [
@@ -70,10 +71,15 @@ async function exportCsv(view, t) {
   vscode.window.showInformationMessage(t('dashExported', path.basename(target.fsPath)));
 }
 
+// VS Code and Claude Code can disagree on the drive letter case on Windows
+function findProject(projects, folders, platform = process.platform) {
+  const open = new Set((folders || []).map((f) => normalizePath(f, platform)));
+  return projects.find((p) => p.path && open.has(normalizePath(p.path, platform))) || null;
+}
+
 function open({ ledger, daily, t, folders, refresh }) {
   // Start on the project of this window when it has any history
-  const options = ledgerLib.summarize(ledger, {}).projects;
-  const here = options.find((p) => (folders || []).some((f) => path.resolve(f) === path.resolve(p.path || '/')));
+  const here = findProject(ledgerLib.summarize(ledger, {}).projects, folders);
   state = { ledger, daily, t, refresh, filter: { range: '30', project: here ? here.projectDir : '' } };
   if (panel) {
     panel.reveal();
@@ -94,7 +100,14 @@ function open({ ledger, daily, t, folders, refresh }) {
       if (['7', '30', 'all'].includes(msg.range)) state.filter.range = msg.range;
       if (typeof msg.project === 'string') state.filter.project = msg.project;
     } else if (msg.type === 'refresh') {
-      const fresh = await state.refresh();
+      let fresh;
+      try {
+        fresh = await state.refresh();
+      } catch {
+        // The caller has logged the cause; keep showing the previous numbers
+        if (state) vscode.window.showErrorMessage(state.t('dashFailed'));
+        return;
+      }
       if (!state) return;
       Object.assign(state, fresh);
     } else if (msg.type === 'export') {
@@ -119,4 +132,4 @@ function render() {
   });
 }
 
-module.exports = { open, buildView, buildHtml };
+module.exports = { open, buildView, buildHtml, findProject };
