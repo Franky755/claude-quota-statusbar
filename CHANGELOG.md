@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.2.1] - Unreleased
+## [1.2.1] - 2026-12-31
 
 ### Fixed
 - Windows: the cost dashboard now opens on the current project when VS Code and Claude Code write the drive letter in different case.
